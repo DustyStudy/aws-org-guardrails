@@ -29,7 +29,9 @@ for Bedrock and SageMaker. The policies use partition-aware ARNs. Live deploymen
   oldest and newest supported Terraform on every push. Mutation checks confirm
   the suite catches an inverted exemption, a hard-coded partition, an
   unscoped IMDSv2 rule and a missing global-service carve-out
-  ([details](docs/DESIGN.md#how-the-tests-were-checked)).
+  ([details](docs/DESIGN.md#how-the-tests-were-checked)). How the SCPs are
+  rolled out and owned, with a live canary and expiring exception:
+  [docs/ROLLOUT.md](docs/ROLLOUT.md).
 
 ## How it fits together
 
