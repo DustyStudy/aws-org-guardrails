@@ -1,0 +1,22 @@
+management_profile = "management-admin"
+canary_profile     = "canary-admin"
+control_profile    = "control-admin"
+
+# Each profile must resolve to the account named here, or the provider stops.
+management_account_id = "111111111111"
+canary_account_id     = "111122223333"
+control_account_id    = "444455556666"
+
+# An OU that holds only the canary account, or the canary account ID.
+canary_target_id = "ou-xxxx-xxxxxxxx"
+
+# Any subnet in us-east-1 in each account. The instances get no public IP.
+canary_subnet_id  = "subnet-xxxxxxxxxxxxxxxxx"
+control_subnet_id = "subnet-xxxxxxxxxxxxxxxxx"
+
+exception = {
+  owner      = "Jane Doe, platform on-call"
+  reason     = "Vendor agent upgrade needs stop protection off on one instance"
+  ticket     = "CHG-0000"
+  expires_at = "2026-12-01T18:00:00Z" # UTC, at most 4 hours after the plan
+}

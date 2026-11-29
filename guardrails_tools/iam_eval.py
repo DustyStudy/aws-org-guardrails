@@ -29,6 +29,7 @@ import math
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
@@ -155,6 +156,21 @@ def _ip_address(pattern: str, value: str) -> bool:
     return address in network
 
 
+def _date(text: str) -> datetime:
+    # shortcut: ISO 8601 with an offset only, epoch seconds if a policy ever uses them.
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        raise UnsupportedPolicyFeature(f"not an ISO 8601 date: {text!r}") from None
+    if parsed.tzinfo is None:
+        raise UnsupportedPolicyFeature(f"date without a UTC offset: {text!r}")
+    return parsed
+
+
+def _date_greater_than_equals(pattern: str, value: str) -> bool:
+    return _date(value) >= _date(pattern)
+
+
 # name -> (matcher, negated)
 _OPERATORS: dict[str, tuple[Any, bool]] = {
     "StringEquals": (_string_equals, False),
@@ -173,6 +189,7 @@ _OPERATORS: dict[str, tuple[Any, bool]] = {
     "NumericNotEquals": (_numeric_equals, True),
     "IpAddress": (_ip_address, False),
     "NotIpAddress": (_ip_address, True),
+    "DateGreaterThanEquals": (_date_greater_than_equals, False),
 }
 
 
@@ -199,7 +216,7 @@ def _condition_holds(operator: str, key: str, values: Any, request: Request) -> 
 
     matched = False
     for raw in _as_list(values):
-        if base.startswith(("Numeric", "IpAddress", "NotIpAddress")) and "${" in str(raw):
+        if base.startswith(("Numeric", "IpAddress", "NotIpAddress", "Date")) and "${" in str(raw):
             # IAM substitutes policy variables only in string and ARN operators.
             raise UnsupportedPolicyFeature(f"policy variable in {operator!r} is not supported")
         pattern = substitute_variables(str(raw), request)
