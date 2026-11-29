@@ -1,9 +1,8 @@
 # Rollout proof: a canary target and an expiring exception
 
-**Status: not run yet.** Everything here has passed `terraform validate` and
-the offline policy tests only. Nothing has been planned or applied against
-AWS, and no result below is claimed until a run is recorded in
-`docs/PROOF.md`.
+**Status: run once, on 2026-11-29,** in one organization, commercial partition,
+us-east-1. Results: [RESULTS.md](RESULTS.md). What it shows and does not
+show: [docs/ROLLOUT.md](../../docs/ROLLOUT.md).
 
 ## What it is meant to show
 
