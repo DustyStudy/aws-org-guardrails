@@ -70,7 +70,9 @@ The guardrail worked. The process around it did not:
 
 Five days earlier the same wall had been met with a narrower change. A test trail could not be deleted, so the one administrator role was added to the exemption of one statement for 11 seconds (CloudTrail has both edits, with the delete just before the second), and the SCP was restored byte for byte (recorded). That was smaller, but it was still a hand edit: no expiry, and only a person remembering to undo it.
 
-On 2026-11-29, after the teardown, the missing role was created in all three member accounts by a StackSet from the scanner repository (`489f17c`). In each account an assume without a source identity was denied and one with it worked, from the owner's management session. The owner can choose any source identity label. That this role can do what the SCP denies to others was not tested, and nothing alerts when it is used.
+On 2026-11-29, after the teardown, the missing role was created in all three member accounts by a StackSet from the scanner repository (`489f17c`). In each account an assume without a source identity was denied and one with it worked, from the owner's management session. The owner can choose any source identity label. That this role can do what the SCP denies to others was not tested.
+
+Later that day the pipeline added an alert on any attempt to assume the role from the management account. The first version (`d89a67c`) emailed allowed calls from two regions but missed a denied one, because CloudTrail records a denied call without the role ARN in its request. The next version (`2e1ccc0`) also matches the error message. In the retest two allowed calls and one denied call each produced an email. Only us-east-1 and us-west-2 were triggered, the denied match depends on AWS's error text, and a management administrator can turn the alert off.
 
 ## What an exception needs
 
