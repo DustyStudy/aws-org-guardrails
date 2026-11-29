@@ -8,6 +8,27 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Security
 
+- Opt-in `security-services/DenySessionManagerPreferencesChanges`
+  (`deny_session_manager_preferences_changes`, off by default) denies
+  `ssm:CreateDocument`, `UpdateDocument`, `UpdateDocumentDefaultVersion`,
+  `DeleteDocument` and `ModifyDocumentPermission` on the Session Manager
+  preferences document `SSM-SessionManagerRunShell` in every Region, except
+  to exempt roles and `session_manager_preferences_exempt_principal_arns`.
+  Threat: [AWS bulletin
+  2026-203-AWS](https://aws.amazon.com/security/security-bulletins/2026-203-aws/)
+  (CVE-2026-134070): revisions of the runbook
+  `AWSConfigRemediation-EnableSystemsManagerSessionManagerAuditLogsToS3`
+  created before 2026-10-22 let a user who may run it inject settings
+  (shell profile, run-as user, timeouts, logging destinations) into the
+  preferences document of a Region where it does not exist yet. This is
+  defense in depth, not the fix: move to the latest runbook revision, review
+  the document in every Region and keep a trusted one there. **Check before
+  enabling:** the Session Manager preferences console page, that runbook
+  and any other automation that writes the document must run as a listed
+  role, and a listed role must not be one untrusted users can run an
+  earlier runbook revision as. Not covered: session documents under other
+  names, and tags on the preferences document. Adds about 400 characters to `security-services`.
+
 - Opt-in `security-services/DenyBackupDestruction` (`deny_backup_destruction`,
   off by default) denies deleting AWS Backup recovery points, vaults, plans
   and selections, `UpdateRecoveryPointLifecycle`,

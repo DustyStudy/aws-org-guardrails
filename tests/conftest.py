@@ -75,6 +75,19 @@ def backup_locked() -> RenderedPolicies:
 
 
 @pytest.fixture(scope="session")
+def session_prefs_locked() -> RenderedPolicies:
+    # Every optional security-services statement on, so the size test sees the largest bundle.
+    return render(
+        extra_vars={
+            "deny_backup_destruction": True,
+            "backup_destruction_exempt_principal_arns": [f"arn:aws:iam::*:role/security-backup-{'x' * 40}"],
+            "deny_session_manager_preferences_changes": True,
+            "session_manager_preferences_exempt_principal_arns": [f"arn:aws:iam::*:role/security-ssm-{'x' * 40}"],
+        }
+    )
+
+
+@pytest.fixture(scope="session")
 def data_locked() -> RenderedPolicies:
     # Every optional data-and-compute statement on, so the size test sees the largest bundle.
     return render(
