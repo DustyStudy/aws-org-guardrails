@@ -259,6 +259,16 @@ def test_probe_rejects_a_denial_by_another_policy_that_reuses_the_module_sids(pr
     assert probe.classify(_DENIED, _Decoder(), proof_sids, probe.BASE)[0] == probe.OTHER_DENY
 
 
+def test_probe_ignores_unnamed_allow_statements_but_not_an_unnamed_deny(probe, proof_sids):
+    # The shape of a real decoded message (live run, 2026-11-29).
+    decoder = _Decoder()
+    items = [{"statementId": _TERMINATION, "effect": "DENY"}, {"statementId": "", "effect": "ALLOW"}]
+    decoder.decoded["matchedStatements"]["items"] = items
+    assert probe.classify(_DENIED, decoder, proof_sids, probe.BASE) == (probe.BASE, _TERMINATION)
+    items[1]["effect"] = "DENY"
+    assert probe.classify(_DENIED, decoder, proof_sids, probe.BASE)[0] == probe.OTHER_DENY
+
+
 def test_probe_never_reads_an_undecoded_or_implicit_denial_as_the_scp(probe, proof_sids):
     # An identity policy with no allow is not evidence about the SCP.
     implicit = _Decoder(explicit=False)

@@ -122,7 +122,9 @@ def classify(call: Callable[[], object], decoder: object, scp_sids: set[str], ex
             decoded = json.loads(decoder.decode_authorization_message(EncodedMessage=encoded)["DecodedMessage"])
         except ClientError as decode_err:
             return ERROR, f"denied, but not decoded: {decode_err.response['Error']['Code']}"
-        sids = {s.get("statementId", "?") for s in decoded.get("matchedStatements", {}).get("items", [])}
+        # The message also lists the matching Allow statements, with an empty Sid.
+        matched = decoded.get("matchedStatements", {}).get("items", [])
+        sids = {s.get("statementId", "?") for s in matched if s.get("effect") != "ALLOW"}
         listed = ", ".join(sorted(sids)) or "none"
         if not decoded.get("explicitDeny"):
             return IMPLICIT, f"matched statements: {listed}"
