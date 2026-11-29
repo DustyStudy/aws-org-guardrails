@@ -30,6 +30,10 @@ locals {
   # when deny_backup_destruction is set.
   backup_destruction_exempt = concat(coalesce(var.exempt_principal_arns, []), var.backup_destruction_exempt_principal_arns)
 
+  # Roles that may still write the Session Manager preferences document
+  # when deny_session_manager_preferences_changes is set.
+  session_manager_preferences_exempt = concat(coalesce(var.exempt_principal_arns, []), var.session_manager_preferences_exempt_principal_arns)
+
   # Opt-in (deny_instance_protection_changes). A for-filter instead of a
   # conditional: the three statements differ in shape, so they can't be
   # unified with an empty list.
@@ -345,6 +349,32 @@ locals {
       Resource = "*"
       Condition = {
         ArnNotLike = { "aws:PrincipalArn" = local.backup_destruction_exempt }
+      }
+    },
+    ] : [], var.deny_session_manager_preferences_changes ? [
+    {
+      # SSM-SessionManagerRunShell is the Session Manager preferences
+      # document of a Region: shell profile, run-as user, timeouts and where
+      # session logs go. Whoever writes it runs commands in other users'
+      # sessions or turns session logging off. All five actions authorize
+      # against the document ARN, CreateDocument included (Service
+      # Authorization Reference, read 2026-11-29), so the first write in a
+      # Region that has no preferences yet is denied too.
+      # Not covered: session documents under other names, which a caller
+      # picks with StartSession, and the log bucket, log group and key the
+      # preferences point at.
+      Sid    = "DenySessionManagerPreferencesChanges"
+      Effect = "Deny"
+      Action = [
+        "ssm:CreateDocument",
+        "ssm:DeleteDocument",
+        "ssm:ModifyDocumentPermission",
+        "ssm:UpdateDocument",
+        "ssm:UpdateDocumentDefaultVersion",
+      ]
+      Resource = "arn:${local.p}:ssm:*:*:document/SSM-SessionManagerRunShell"
+      Condition = {
+        ArnNotLike = { "aws:PrincipalArn" = local.session_manager_preferences_exempt }
       }
     },
   ] : [])

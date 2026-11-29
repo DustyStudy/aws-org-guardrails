@@ -25,6 +25,9 @@ module "policies" {
   deny_backup_destruction                  = var.deny_backup_destruction
   backup_destruction_exempt_principal_arns = var.backup_destruction_exempt_principal_arns
 
+  deny_session_manager_preferences_changes          = var.deny_session_manager_preferences_changes
+  session_manager_preferences_exempt_principal_arns = var.session_manager_preferences_exempt_principal_arns
+
   third_party_vendor_networks = var.third_party_vendor_networks
 }
 

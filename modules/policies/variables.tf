@@ -392,3 +392,47 @@ variable "backup_destruction_exempt_principal_arns" {
     error_message = "Every backup destruction exempt role name must start with one of protected_role_name_prefixes, or anyone could create a role with that name and inherit the exemption."
   }
 }
+
+variable "deny_session_manager_preferences_changes" {
+  description = <<-EOT
+    Deny creating, updating, deleting, sharing and changing the default
+    version of the Session Manager preferences document
+    (SSM-SessionManagerRunShell) in every Region, so nobody outside the
+    exempt roles can change the shell profile, run-as user, timeouts or
+    session logging destinations (CVE-2026-134070). Off by default: with it
+    on, the Session Manager preferences console page, the AWS Config
+    remediation runbook
+    AWSConfigRemediation-EnableSystemsManagerSessionManagerAuditLogsToS3 and
+    any other automation that writes the document fail unless they run as a
+    role in session_manager_preferences_exempt_principal_arns. Session
+    documents under other names are not covered.
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "session_manager_preferences_exempt_principal_arns" {
+  description = "Roles, besides exempt_principal_arns, that may still write the Session Manager preferences document when deny_session_manager_preferences_changes is set. ARN patterns allowed; each name must start with one of protected_role_name_prefixes."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for arn in var.session_manager_preferences_exempt_principal_arns :
+      can(regex("^arn:aws(-us-gov|-cn)?:iam::([*]|[0-9]{12}):role/.+$", arn)) && split(":", arn)[1] == var.partition
+    ])
+    error_message = "Each Session Manager preferences exempt principal must be an IAM role ARN pattern in var.partition, such as arn:aws:iam::*:role/security-ssm-preferences."
+  }
+
+  # As with exempt_principal_arns: a name anyone can create or change would
+  # hand them the exemption.
+  validation {
+    condition = alltrue([
+      for arn in var.session_manager_preferences_exempt_principal_arns : anytrue([
+        for prefix in var.protected_role_name_prefixes :
+        startswith(element(split(":role/", arn), 1), prefix)
+      ])
+    ])
+    error_message = "Every Session Manager preferences exempt role name must start with one of protected_role_name_prefixes, or anyone could create a role with that name and inherit the exemption."
+  }
+}

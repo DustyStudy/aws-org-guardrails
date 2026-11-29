@@ -456,6 +456,55 @@ run "backup_destruction_exemption_must_be_a_role_in_the_partition" {
   expect_failures = [var.backup_destruction_exempt_principal_arns]
 }
 
+run "session_manager_preferences_statement_is_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = !strcontains(output.scp_policies["security-services"], "DenySessionManagerPreferencesChanges")
+    error_message = "DenySessionManagerPreferencesChanges must be opt-in: it breaks the preferences console page and the Config remediation runbook for roles not listed."
+  }
+}
+
+run "session_manager_preferences_statement_is_scoped_to_the_document" {
+  command = plan
+
+  variables {
+    partition                                = "aws-us-gov"
+    allowed_regions                          = ["us-gov-west-1"]
+    exempt_principal_arns                    = ["arn:aws-us-gov:iam::*:role/security-breakglass"]
+    deny_session_manager_preferences_changes = true
+  }
+
+  assert {
+    condition = one([
+      for s in jsondecode(output.scp_policies["security-services"]).Statement : s.Resource if s.Sid == "DenySessionManagerPreferencesChanges"
+    ]) == "arn:aws-us-gov:ssm:*:*:document/SSM-SessionManagerRunShell"
+    error_message = "Only the preferences document may be in scope, in the configured partition: a wider resource would deny every SSM document change."
+  }
+}
+
+run "session_manager_preferences_exemption_must_be_a_protected_role" {
+  command = plan
+
+  variables {
+    deny_session_manager_preferences_changes          = true
+    session_manager_preferences_exempt_principal_arns = ["arn:aws:iam::*:role/ssm-admin"]
+  }
+
+  expect_failures = [var.session_manager_preferences_exempt_principal_arns]
+}
+
+run "session_manager_preferences_exemption_must_be_a_role_in_the_partition" {
+  command = plan
+
+  variables {
+    deny_session_manager_preferences_changes          = true
+    session_manager_preferences_exempt_principal_arns = ["arn:aws-us-gov:iam::*:role/security-ssm-preferences"]
+  }
+
+  expect_failures = [var.session_manager_preferences_exempt_principal_arns]
+}
+
 run "instance_protection_exemption_must_be_a_protected_role" {
   command = plan
 

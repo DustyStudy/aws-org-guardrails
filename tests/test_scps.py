@@ -459,6 +459,53 @@ def test_security_services_bundle_with_backup_protection_fits_the_scp_size_limit
     assert len(backup_locked.scps_raw["security-services"]) <= SCP_MAX_CHARS
 
 
+# --- Session Manager preferences document (CVE-2026-134070) -----------------
+
+SESSION_PREFS = f"arn:aws:ssm:us-west-2:{ACCOUNT}:document/SSM-SessionManagerRunShell"
+SESSION_PREFS_ADMIN = f"arn:aws:iam::{ACCOUNT}:role/security-ssm-{'x' * 40}"
+SESSION_PREFS_WRITES = [
+    "ssm:CreateDocument",
+    "ssm:UpdateDocument",
+    "ssm:UpdateDocumentDefaultVersion",
+    "ssm:DeleteDocument",
+    "ssm:ModifyDocumentPermission",
+]
+
+
+def test_session_manager_preferences_stay_open_by_default(commercial):
+    assert "DenySessionManagerPreferencesChanges" not in commercial.scps_raw["security-services"]
+    assert decide(commercial, req("ssm:UpdateDocument", resource=SESSION_PREFS)) is Decision.ALLOW
+
+
+@pytest.mark.parametrize("action", SESSION_PREFS_WRITES)
+def test_workloads_cannot_write_the_session_manager_preferences(session_prefs_locked, action):
+    assert decide(session_prefs_locked, req(action, resource=SESSION_PREFS)) is Decision.EXPLICIT_DENY
+
+
+@pytest.mark.parametrize("principal", [BREAKGLASS, PIPELINE, SESSION_PREFS_ADMIN])
+def test_exempt_and_listed_roles_can_write_the_session_manager_preferences(session_prefs_locked, principal):
+    assert decide(session_prefs_locked, req("ssm:CreateDocument", principal, SESSION_PREFS)) is Decision.ALLOW
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        # Other documents, including a name that only starts the same way.
+        ("ssm:CreateDocument", f"arn:aws:ssm:us-west-2:{ACCOUNT}:document/patch-baseline-runbook"),
+        ("ssm:UpdateDocument", f"arn:aws:ssm:us-west-2:{ACCOUNT}:document/SSM-SessionManagerRunShell-team-a"),
+        # Reading the preferences and starting a session with them.
+        ("ssm:GetDocument", SESSION_PREFS),
+        ("ssm:StartSession", SESSION_PREFS),
+    ],
+)
+def test_other_documents_and_sessions_still_work(session_prefs_locked, action, resource):
+    assert decide(session_prefs_locked, req(action, resource=resource)) is Decision.ALLOW
+
+
+def test_security_services_bundle_with_every_option_fits_the_scp_size_limit(session_prefs_locked):
+    assert len(session_prefs_locked.scps_raw["security-services"]) <= SCP_MAX_CHARS
+
+
 # --- Athena default result bucket (CVE-2026-118029) -------------------------
 
 ORG = "o-exampleorg1"
