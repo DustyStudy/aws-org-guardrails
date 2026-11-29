@@ -27,7 +27,7 @@ uses [Semantic Versioning](https://semver.org/).
   and any other automation that writes the document must run as a listed
   role, and a listed role must not be one untrusted users can run an
   earlier runbook revision as. Not covered: session documents under other
-  names. Adds about 400 characters to `security-services`.
+  names, and tags on the preferences document. Adds about 400 characters to `security-services`.
 
 - Opt-in `security-services/DenyBackupDestruction` (`deny_backup_destruction`,
   off by default) denies deleting AWS Backup recovery points, vaults, plans
