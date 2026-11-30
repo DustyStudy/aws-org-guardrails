@@ -211,7 +211,7 @@ variable "deny_ses_to_iam_users" {
 }
 
 variable "ses_iam_user_exempt_principal_arns" {
-  description = "IAM user ARN patterns still allowed to use SES when deny_ses_to_iam_users is true (SES SMTP users). Wildcards allowed; keep it short. Covers the user's own keys only: sessions an exempt user mints with sts:GetFederationToken (arn:<partition>:sts::<account>:federated-user/<name>) stay denied."
+  description = "IAM user ARN patterns still allowed to use SES when deny_ses_to_iam_users is true (SES SMTP users). Wildcards allowed, but not a name made only of wildcards; keep it short. Covers the user's own keys only: sessions an exempt user mints with sts:GetFederationToken (arn:<partition>:sts::<account>:federated-user/<name>) stay denied."
   type        = list(string)
   default     = []
   nullable    = false
@@ -222,6 +222,15 @@ variable "ses_iam_user_exempt_principal_arns" {
       can(regex("^arn:aws(-us-gov|-cn)?:iam::([*]|[0-9]{12}):user/.+$", arn))
     ])
     error_message = "Each exemption must be an IAM user ARN pattern such as arn:aws:iam::*:user/ses-smtp-*."
+  }
+
+  validation {
+    # A name made only of wildcards (user/*, user/?*, user/*/*) would exempt
+    # every IAM user and turn the deny into a no-op.
+    condition = alltrue([
+      for arn in var.ses_iam_user_exempt_principal_arns : !can(regex(":user/[*?/]+$", arn))
+    ])
+    error_message = "Each exemption must name specific IAM users, such as arn:aws:iam::*:user/ses-smtp-*. A name made only of wildcards exempts every IAM user."
   }
 
   validation {
@@ -296,6 +305,13 @@ variable "protected_role_name_prefixes" {
   validation {
     condition     = alltrue([for p in var.protected_role_name_prefixes : length(trimspace(p)) > 0])
     error_message = "protected_role_name_prefixes entries cannot be empty; an empty prefix would protect every role."
+  }
+
+  validation {
+    # The exempt role lists only require a name that starts with one of these
+    # prefixes, so "*" here would let role/* through and exempt every role.
+    condition     = alltrue([for p in var.protected_role_name_prefixes : !can(regex("^[*?/]+$", p))])
+    error_message = "protected_role_name_prefixes entries cannot be only wildcards; an exemption for role/* would then be accepted and exempt every role."
   }
 }
 

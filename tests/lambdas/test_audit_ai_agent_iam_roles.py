@@ -373,6 +373,11 @@ def test_a_summary_over_the_sns_size_limit_is_truncated_with_a_note(make_fn, cap
         {"Action": "iam:*", "NotResource": "arn:aws:iam::123456789012:role/unused"},
         {"Action": "iam:*", "Resource": "arn:aws:iam::*:*"},
         {"Action": "s3:*", "Resource": "arn:aws:s3:::*"},
+        # Every object in every bucket.
+        {"Action": "s3:*", "Resource": "arn:aws:s3:::*/*"},
+        {"Action": "s3:*", "Resource": ["arn:aws:s3:::agent-data/*", "arn:aws:s3:::*/exports/*"]},
+        # sts:AssumeRole resources are IAM role ARNs.
+        {"Action": "sts:*", "Resource": "arn:aws:iam::*:role/*"},
         {"Action": "kms:*", "Resource": "arn:aws:kms:*:*:key/*"},
         {
             "Action": "IAM:*",
@@ -394,6 +399,10 @@ def test_service_wildcard_on_every_resource_of_the_service_is_flagged(make_fn, s
     "statement",
     [
         {"Action": "s3:*", "Resource": ["arn:aws:s3:::agent-data", "arn:aws:s3:::agent-data/*"]},
+        {"Action": "s3:*", "Resource": "arn:aws:s3:::agent-*/*"},
+        {"Action": "sts:*", "Resource": "arn:aws:iam::123456789012:role/agent-tool"},
+        # Only sts actions are matched against IAM ARNs.
+        {"Action": ["s3:*", "iam:GetRole"], "Resource": ["arn:aws:s3:::agent-data/*", "arn:aws:iam::*:role/*"]},
         {"Action": "kms:*", "Resource": "arn:aws:kms:us-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"},
         # A wide ARN from another service doesn't make iam:* unscoped.
         {

@@ -225,6 +225,28 @@ run "ses_exemption_must_be_an_iam_user" {
   expect_failures = [var.ses_iam_user_exempt_principal_arns]
 }
 
+run "ses_exemption_cannot_be_every_iam_user" {
+  command = plan
+
+  variables {
+    deny_ses_to_iam_users              = true
+    ses_iam_user_exempt_principal_arns = ["arn:aws:iam::*:user/*"]
+  }
+
+  expect_failures = [var.ses_iam_user_exempt_principal_arns]
+}
+
+run "ses_exemption_cannot_be_every_iam_user_under_a_path" {
+  command = plan
+
+  variables {
+    deny_ses_to_iam_users              = true
+    ses_iam_user_exempt_principal_arns = ["arn:aws:iam::*:user/*/?*"]
+  }
+
+  expect_failures = [var.ses_iam_user_exempt_principal_arns]
+}
+
 run "vendor_network_statement_is_opt_in" {
   command = plan
 
@@ -416,6 +438,19 @@ run "rejects_empty_protected_prefix" {
 
   variables {
     protected_role_name_prefixes = [""]
+  }
+
+  expect_failures = [var.protected_role_name_prefixes]
+}
+
+run "rejects_wildcard_only_protected_prefix" {
+  command = plan
+
+  variables {
+    # With "*" as a prefix, role/* would pass the protected-prefix check of
+    # every exempt role list and exempt every role.
+    protected_role_name_prefixes = ["OrganizationAccountAccessRole", "security-", "*"]
+    exempt_principal_arns        = ["arn:aws:iam::*:role/*"]
   }
 
   expect_failures = [var.protected_role_name_prefixes]

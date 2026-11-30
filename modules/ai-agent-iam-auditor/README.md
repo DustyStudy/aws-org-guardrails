@@ -135,8 +135,9 @@ Works the same in GovCloud.
 - A type-wide resource is `*` or one type followed by a wildcard. A
   wildcard deeper in a nested resource path (for example under an
   AgentCore token vault) is not reported. S3 bucket ARNs have no type:
-  `arn:aws:s3:::my-bucket/*` is one bucket's objects and is not reported,
-  and neither is `arn:aws:s3:::*/*`.
+  `arn:aws:s3:::my-bucket/*` is one bucket's objects and is not reported;
+  `arn:aws:s3:::*/*` (objects in every bucket) is. `sts:*` is also checked
+  against IAM role ARNs, the resources of `sts:AssumeRole`.
 - AgentCore roles are found by trust policy only. An agent whose role
   trusts a principal outside `ai_service_principals` is not audited.
 - Purely additive to [`ai-ml-guardrails`](../ai-ml-guardrails/): the SCPs

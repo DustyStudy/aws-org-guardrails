@@ -89,6 +89,23 @@ def test_arn_pattern_without_six_components_fails_loudly():
         scp_decision([policy(deny)], Request("s3:GetObject", context={"aws:PrincipalArn": "arn:aws:iam::1:role/x"}))
 
 
+@pytest.mark.parametrize("operator", ["ArnLike", "ArnEquals", "ArnNotLike", "ArnNotEquals", "ArnLikeIfExists"])
+@pytest.mark.parametrize(
+    "context",
+    [
+        # The first value already matches, so the malformed one is never compared.
+        {"aws:PrincipalArn": "arn:aws:iam::1:role/x"},
+        # The key is missing, so no value is compared at all.
+        {},
+    ],
+)
+def test_malformed_arn_pattern_fails_loudly_even_when_it_is_never_compared(operator, context):
+    values = ["arn:aws:iam::*:role/x", "*"]
+    deny = {"Effect": "Deny", "Action": "*", "Resource": "*", "Condition": {operator: {"aws:PrincipalArn": values}}}
+    with pytest.raises(UnsupportedPolicyFeature, match="six components"):
+        scp_decision([policy(deny)], Request("s3:GetObject", context=context))
+
+
 @pytest.mark.parametrize(
     ("operator", "expected"),
     [
@@ -101,7 +118,9 @@ def test_arn_pattern_without_six_components_fails_loudly():
     ],
 )
 def test_missing_key_semantics(operator, expected):
-    deny = {"Effect": "Deny", "Action": "*", "Resource": "*", "Condition": {operator: {"aws:SomeKey": "x"}}}
+    # A well-formed ARN, because the ARN operators reject anything else even when the key is missing.
+    value = "arn:aws:iam::1:role/x"
+    deny = {"Effect": "Deny", "Action": "*", "Resource": "*", "Condition": {operator: {"aws:SomeKey": value}}}
     denied = scp_decision([policy(deny)], Request("s3:GetObject")) is Decision.EXPLICIT_DENY
     assert denied is expected
 

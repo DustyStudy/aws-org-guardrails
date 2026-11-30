@@ -185,16 +185,20 @@ def _unscoped_resource(service, resources):
     """Returns the first resource that covers every resource of a type in
     `service`, or None. Other services' ARNs in the same statement are
     ignored, so a wide log-group ARN doesn't flag a scoped secret."""
+    # sts:AssumeRole resources are IAM role ARNs.
+    arn_services = (service, "*", "iam") if service == "sts" else (service, "*")
     for resource in resources:
         if resource == "*":
             return resource
         parts = resource.split(":", 5) if isinstance(resource, str) else []
-        if len(parts) != 6 or parts[2] not in (service, "*"):
+        if len(parts) != 6 or parts[2] not in arn_services:
             continue
         # S3 bucket ARNs (no account field) have no resource type: "bucket/*"
-        # is one bucket's objects, not every resource of type "bucket".
+        # is one bucket's objects, not every resource of type "bucket". A
+        # bucket segment of only "*" ("*/*") is objects in every bucket.
         typed = parts[2] != "s3" or parts[4]
-        if parts[5] == "*" or (typed and TYPE_WIDE_RESOURCE.fullmatch(parts[5])):
+        every_bucket = not typed and set(parts[5].partition("/")[0]) == {"*"}
+        if parts[5] == "*" or every_bucket or (typed and TYPE_WIDE_RESOURCE.fullmatch(parts[5])):
             return resource
     return None
 

@@ -29,13 +29,13 @@ separate release plan.
 | 1 | `terraform fmt -check -recursive` | no diff | PASS | release branch, Terraform 1.16.4 |
 | 2 | `terraform validate` on every module, example and the render fixture | 14 of 14 valid | PASS | release branch, 1.16.4 |
 | 3 | Modules declaring `>= 1.5.0` validate on the oldest 1.5 release | 7 of 7 valid | PASS | release branch, Terraform 1.5.7 (SHA-256 checked) |
-| 4 | `terraform test` on 1.9.8 and 1.16.4 | all runs pass | PASS | release branch: 96 of 96 on each (baseline 76; new suites for the six workload modules) |
+| 4 | `terraform test` on 1.9.8 and 1.16.4 | all runs pass | PASS | release branch: 99 of 99 on each (baseline 76; new suites for the six workload modules) |
 | 5 | `ruff check .` and `ruff format --check .` | clean | PASS | release branch, ruff 0.17.4 |
-| 6 | `pytest -q` (policy behavior, evaluator semantics, rollout exception, Lambdas, validation script) | all pass | PASS | release branch: 438 passed (baseline 394) |
+| 6 | `pytest -q` (policy behavior, evaluator semantics, rollout exception, Lambdas, validation script) | all pass | PASS | release branch: 468 passed (baseline 394) |
 | 7 | Standalone policy JSON parses and matches the module render | every file | PASS | `python -m json.tool`; `standalone_json_matches_module` tftest |
 | 8 | Every SCP bundle fits 5,120 characters with every option on, and 4 bundles leave a slot for FullAWSAccess | sizes asserted | PASS | `tests/test_scps.py` size tests; largest bundle 4,583 characters with every option on |
-| 9 | CI on the release PR: fmt/validate/TFLint (now with the AWS ruleset on every module), terraform test matrix, pytest, Checkov, Trivy, Gitleaks, zizmor, CodeQL | all green on the release commit | OPEN | runs on the PR; TFLint and the IaC scans are not run locally by policy |
-| 10 | Pre-release security and correctness review, plus an independent review of the integrated diff | no open in-scope finding | OPEN | two reviews done (F1-F17 fixed with regression tests, each shown failing before the fix); integrated-diff review found no regressions, follow-ups F18-F22 in progress |
+| 9 | CI on the release PR: fmt/validate/TFLint (now with the AWS ruleset on every module), terraform test matrix, pytest, Checkov, Trivy, Gitleaks, zizmor, CodeQL | all green on the release commit | PASS | all 11 checks green on `1739f51` (TFLint loaded tflint-ruleset-aws 0.49.0); the final head's run is linked from the PR. TFLint and the IaC scans are not run locally by policy |
+| 10 | Pre-release security and correctness review, plus an independent review of the integrated diff | no open in-scope finding | PASS | two reviews done (F1-F17 fixed with regression tests, each shown failing before the fix); integrated-diff review found no regressions; its follow-ups F18-F22 are fixed with tests |
 | 11 | IAM Access Analyzer `ValidatePolicy` on every rendered policy (default and all-options renders), both partitions (`scripts/validate_policies.py`) | 0 blocking findings | BLOCKED | the AWS credentials in this environment are rejected (`InvalidClientTokenId`). Needs a read-only role with `access-analyzer:ValidatePolicy` in each partition. Creates nothing, costs nothing |
 | 12 | Live probes of SCP statements added since v0.3.0, in a sandbox OU | probes match expectations | BLOCKED | needs a sandbox organization, credentials and approval to attach SCPs (`proof/` has the harness). Not live-probed yet: `DenySessionManagerPreferencesChanges`, `DenyBackupDestruction`, `DenyEmrLogBucketOutsideOrg`, `DenyAthenaResultsBucketOutsideOrg`, `DenyTaggedKmsKeysOffOrgNetwork`, `DenyVendorOffNetwork*`, `RequireImdsHopLimitOne`, `DenyServiceSpecificCredentials`, `iam:PassRole` in `DenyProtectedRoleChanges`, the new audit-logging and threat-detection actions, the boundary's identity-provider and boundary-swap denies, and the `FederatedUser` match from this review. Run 3 covered instance protection |
 | 13 | README, module READMEs, `docs/PROOF-AI-ML.md` and CHANGELOG match the release | numbers and claims current | PASS | README counts, Access Analyzer scope, boundary `sts:AssumeRole` limit, install command and a latest-results section; CHANGELOG upgrade notes |
@@ -71,11 +71,11 @@ needs a live check.
 | R5 | Low | `bedrock-logging-enforcement` does not compare the video and audio delivery flags | Residual: writing those fields cannot be checked offline per Region | OPEN (owner) |
 | R6 | Low | SageMaker Lambda: returns `remediated: true` for compliant notebooks; `AUTO_RESTART` can start a notebook that was stopped before; a duplicate `Stopped` event sends a false failure alert | Residual, noisy rather than unsafe | OPEN (owner) |
 | R7 | Low | Gateway Dockerfile base image has no digest and Dependabot has no `docker` ecosystem; the `claude` binary is not checksum-verified | Residual, reference deployment | OPEN (owner) |
-| F18 | Low | `ses_iam_user_exempt_principal_arns` accepts an all-wildcard user name (same class as F6) | Fix | OPEN |
-| F19 | Low | `ai-ml-guardrails` provider constraint uncapped; `examples/govcloud` hard-codes the partition | Fix | OPEN |
-| F20 | Low | Evaluator raises on a malformed ARN pattern only when it is compared | Fix: validate every value first | OPEN |
-| F21 | Low | Auditor wildcard rule misses `s3:*` on `arn:aws:s3:::*/*` and `sts:*` on IAM role ARNs (not regressions) | Fix | OPEN |
-| F22 | Low | The validation script's all-options drift test compares against the test fixture, not the module's variables | Fix | OPEN |
+| F18 | Low | `ses_iam_user_exempt_principal_arns` accepts an all-wildcard user name (same class as F6); a wildcard-only `protected_role_name_prefixes` entry lets `role/*` exemptions through | Fix both | FIXED |
+| F19 | Low | `ai-ml-guardrails` provider constraint uncapped; `examples/govcloud` hard-codes the partition | Fix | FIXED |
+| F20 | Low | Evaluator raises on a malformed ARN pattern only when it is compared | Fix: validate every value first | FIXED |
+| F21 | Low | Auditor wildcard rule misses `s3:*` on `arn:aws:s3:::*/*` and `sts:*` on IAM role ARNs (not regressions) | Fix | FIXED |
+| F22 | Low | The validation script's all-options drift test compares against the test fixture, not the module's variables | Fix | FIXED |
 | R8 | Low | Auditor: if the findings publish succeeds and the INCOMPLETE publish fails, the Lambda retry re-sends the findings | Residual, duplicate mail rather than a lost alert | OPEN (owner) |
 | R1 | Medium | Permissions boundary does not restrict `sts:AssumeRole`: a bounded principal can assume a same-account unbounded role that trusts the account root (CDK bootstrap roles do) | **Residual risk for owner review.** Closing it changes what bounded teams can do (product decision). Documented as a limit in the README | OPEN (owner) |
 | R2 | Low | `claude-apps-gateway`: RDS uses the default `aws/rds` key (fixing forces DB replacement); RDS log exports go to auto-created log groups with no retention or KMS; ALB to task is HTTP | Residual, reference deployment | OPEN (owner) |
@@ -101,4 +101,14 @@ None. No AWS API call succeeded from this environment.
 
 ## Next step
 
-See the last section of the PR description for the current next step.
+Everything that can be done without the owner is done. To release:
+
+1. Owner reviews residual risks R1-R8 and suspected items S1-S2, and
+   decides whether any must be fixed before v0.4.0.
+2. Provide a read-only role with `access-analyzer:ValidatePolicy` (both
+   partitions) and run `python scripts/validate_policies.py` (check 11).
+3. Decide whether the newer statements need a live sandbox run before
+   release (check 12). It needs a sandbox organization and approval to
+   attach SCPs; `proof/` has the harness.
+4. Approve the merge; then rename `[Unreleased]`, bump the README `ref`,
+   tag `v0.4.0` and publish the release (checks 14 and 15).

@@ -20,8 +20,10 @@ what a policy denies. Details are in `RELEASE_CHECKLIST.md`.
   only bundles that do not exist or are turned off. Before, it planned zero
   SCPs without error.
 - `ai-ml-guardrails` requires at least one valid `target_ids` entry.
-- `delegated_role_path` rejects `*` and `?`; `ai-ml-guardrails` rejects
-  exempt ARNs whose role or user name is only wildcards.
+- `delegated_role_path` rejects `*` and `?`; `ses_iam_user_exempt_principal_arns`
+  and the `ai-ml-guardrails` exemption lists reject names made only of
+  wildcards; `protected_role_name_prefixes` rejects wildcard-only prefixes.
+  `ai-ml-guardrails` is capped at `hashicorp/aws < 7.0`.
 - `DenyBedrockToIamUsers` and `DenySesToIamUsers` (both opt-in) now also
   match `aws:PrincipalType = FederatedUser`, the sessions an IAM user key
   mints with `sts:GetFederationToken`. That was a way around both. Exempt
@@ -39,7 +41,8 @@ what a policy denies. Details are in `RELEASE_CHECKLIST.md`.
   IAM read is reported as a coverage gap instead of aborting the run before
   the alert; a failed SNS publish now fails the invocation; summaries over
   256 KB are truncated with a note; service-wide wildcards on type-wide
-  ARNs (`arn:aws:s3:::*`, `key/*`) or with `NotResource` are flagged, and
+  ARNs (`arn:aws:s3:::*`, `arn:aws:s3:::*/*`, `key/*`, IAM role ARNs for
+  `sts:*`) or with `NotResource` are flagged, and
   `sensitive_wildcard_services` is case-insensitive.
 
 ### Fixed (release review, 2026-11-30)
@@ -51,8 +54,9 @@ what a policy denies. Details are in `RELEASE_CHECKLIST.md`.
 - `requirements-validate.txt` is hash-locked (`pip install
   --require-hashes`).
 - `guardrails_tools.iam_eval`: ARN condition operators match each ARN
-  component separately, as IAM does.
-- `examples/commercial` builds ARNs from the partition.
+  component separately, as IAM does, and a malformed ARN pattern always
+  raises.
+- `examples/commercial` and `examples/govcloud` build ARNs from the partition.
 - Two tests that could not fail now can (SageMaker pending-tag gate,
   auditor managed-policy evaluation), and the six workload modules have
   `terraform test` suites.

@@ -20,8 +20,8 @@ for Bedrock and SageMaker. The policies use partition-aware ARNs. Live deploymen
   against requests such as "a workload role calls `cloudtrail:StopLogging`"
   and asserts the outcome. Plan-time `terraform test` covers inputs,
   AWS limits and wiring.
-- **Result:** 438 Python tests (policy behavior, the evaluator's own
-  semantics, the AI/ML Lambdas and the validation script) and 96 `terraform test`
+- **Result:** 468 Python tests (policy behavior, the evaluator's own
+  semantics, the AI/ML Lambdas and the validation script) and 99 `terraform test`
   runs across all eleven modules. IAM Access Analyzer reported 0 findings on
   the default rendered policies in both the commercial and GovCloud
   partitions; the opt-in statements added since v0.3.0 have not been through
@@ -193,10 +193,10 @@ Release candidate for v0.4.0, run on 2026-11-30 on branch
 | Check | Result |
 |---|---|
 | `terraform fmt`, `terraform validate` (14 roots on 1.16.4; the 7 `>= 1.5.0` modules also on 1.5.7) | pass |
-| `terraform test` on Terraform 1.9.8 and 1.16.4 (mocked providers) | 96 of 96 on each |
+| `terraform test` on Terraform 1.9.8 and 1.16.4 (mocked providers) | 99 of 99 on each |
 | `ruff check`, `ruff format --check` | pass |
-| `pytest` (boto3 mocked) | 438 passed |
-| Checkov, Trivy, Gitleaks, zizmor, CodeQL, TFLint | run in CI on the pull request |
+| `pytest` (boto3 mocked) | 468 passed |
+| Checkov, Trivy, Gitleaks, zizmor, CodeQL, TFLint (AWS ruleset on every module) | pass in CI on the pull request |
 | IAM Access Analyzer `ValidatePolicy` | not run: needs AWS credentials |
 | Live probes of the statements added since v0.3.0 | not run: needs a sandbox organization |
 

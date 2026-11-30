@@ -131,12 +131,17 @@ def _string_like(pattern: str, value: str) -> bool:
     return glob_match(pattern, value)
 
 
+def _arn_components(pattern: str) -> list[str]:
+    parts = pattern.split(":", 5)
+    if len(parts) != 6:
+        raise UnsupportedPolicyFeature(f"ARN pattern without six components: {pattern!r}")
+    return parts
+
+
 def _arn_like(pattern: str, value: str) -> bool:
     # IAM compares the six colon-separated ARN components one by one, so a
     # wildcard never crosses a colon except inside the resource (the sixth).
-    wanted, actual = pattern.split(":", 5), value.split(":", 5)
-    if len(wanted) != 6:
-        raise UnsupportedPolicyFeature(f"ARN pattern without six components: {pattern!r}")
+    wanted, actual = _arn_components(pattern), value.split(":", 5)
     return len(actual) == 6 and all(glob_match(w, a) for w, a in zip(wanted, actual, strict=True))
 
 
@@ -219,6 +224,15 @@ def _condition_holds(operator: str, key: str, values: Any, request: Request) -> 
     if base not in _OPERATORS:
         raise UnsupportedPolicyFeature(f"condition operator {operator!r} is not supported")
     matcher, negated = _OPERATORS[base]
+
+    if matcher is _arn_like:
+        # Every value is checked up front: a missing key returns before any
+        # comparison and the loop below stops at the first match, so a
+        # malformed pattern would otherwise go unnoticed.
+        for raw in _as_list(values):
+            pattern = substitute_variables(str(raw), request)
+            if pattern is not None:
+                _arn_components(pattern)
 
     if actual is None:
         # A missing key makes positive operators false and negated operators
