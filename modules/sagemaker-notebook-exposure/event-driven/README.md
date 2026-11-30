@@ -43,7 +43,7 @@ module "sagemaker_notebook_exposure_event_driven" {
 }
 ```
 
-Requires the `hashicorp/archive` provider in addition to `hashicorp/aws`.
+Requires `hashicorp/aws` 6.x (`>= 6.0, < 7.0`) and the `hashicorp/archive` provider.
 Works the same in GovCloud — check SageMaker's availability in your
 target GovCloud region first.
 

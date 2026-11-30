@@ -212,15 +212,18 @@ locals {
         # ses:* is deliberate: quota checks, identity verification and the
         # production-access request are all part of the same abuse, and an
         # IAM user that is not a listed SMTP sender has no use for any of it.
-        # aws:PrincipalType is "User" only for IAM users, so roles and
-        # Identity Center sessions keep SES. The role exemption would never
-        # match a user, so this statement has its own user list instead.
+        # aws:PrincipalType is "User" for IAM users and "FederatedUser" for
+        # the sessions their keys mint with sts:GetFederationToken, which
+        # would otherwise get around the deny. Roles and Identity Center
+        # sessions are "AssumedRole" and keep SES. The role exemption would
+        # never match a user, so this statement has its own user list; a
+        # listed user's federated sessions carry another ARN and stay denied.
         Sid      = "DenySesToIamUsers"
         Effect   = "Deny"
         Action   = ["ses:*"]
         Resource = "*"
         Condition = merge(
-          { StringEquals = { "aws:PrincipalType" = "User" } },
+          { StringEquals = { "aws:PrincipalType" = ["User", "FederatedUser"] } },
           length(var.ses_iam_user_exempt_principal_arns) > 0 ? {
             ArnNotLike = { "aws:PrincipalArn" = var.ses_iam_user_exempt_principal_arns }
           } : {}
@@ -457,16 +460,21 @@ locals {
         NumericNotEquals = { "ec2:MetadataHttpPutResponseHopLimit" = "1" }
       })
     },
+    # A second conditional: the two Conditions use different operators, and
+    # the branches of one conditional must convert to a single element type.
+    ] : [], var.require_imds_hop_limit_one ? [
     {
       # DenyImdsDowngrade allows metadata changes that keep IMDSv2, which
       # could raise the hop limit. With this opt-in every change must also
-      # pass HttpPutResponseHopLimit=1.
+      # pass HttpPutResponseHopLimit=1. ec2:Attribute/<Name> keys are
+      # String-typed, unlike ec2:MetadataHttpPutResponseHopLimit above;
+      # StringNotEquals is also true when the key is missing.
       Sid      = "RequireImdsHopLimitOneOnModify"
       Effect   = "Deny"
       Action   = ["ec2:ModifyInstanceMetadataOptions"]
       Resource = "*"
       Condition = merge(local.exempt, {
-        NumericNotEquals = { "ec2:Attribute/HttpPutResponseHopLimit" = "1" }
+        StringNotEquals = { "ec2:Attribute/HttpPutResponseHopLimit" = "1" }
       })
     },
     ] : [], var.deny_athena_results_bucket_outside_org ? [

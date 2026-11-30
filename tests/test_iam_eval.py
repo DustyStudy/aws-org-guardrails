@@ -56,9 +56,54 @@ def test_not_resource_matches_everything_else():
     assert scp_decision([policy(deny)], Request("iam:PassRole", "arn:aws:iam::1:role/Admin")) is Decision.EXPLICIT_DENY
 
 
-def test_wildcard_spans_colons_and_slashes():
-    assert glob_match("arn:aws:iam::*:role/ops-*", "arn:aws:iam::123456789012:role/ops-a/b")
+def test_string_wildcard_spans_colons_and_slashes():
+    assert glob_match("arn:aws:iam::*/b", "arn:aws:iam::123456789012:role/ops-a/b")
     assert not glob_match("arn:aws:iam::?:root", "arn:aws:iam::12:root")
+
+
+@pytest.mark.parametrize(("operator", "negated"), [("ArnLike", False), ("ArnEquals", False), ("ArnNotLike", True)])
+@pytest.mark.parametrize(
+    ("pattern", "arn", "matches"),
+    [
+        ("arn:aws:iam::*:role/x", "arn:aws:iam::111122223333:role/x", True),
+        # A wildcard stays inside its own colon-separated component.
+        ("arn:aws:iam::*:role/x", "arn:aws:iam::1:extra:role/x", False),
+        ("arn:*:iam::*:role/x", "arn:aws-us-gov:iam::111122223333:role/x", True),
+        ("arn:aws:iam::?:role/x", "arn:aws:iam::12:role/x", False),
+        # The resource is everything after the fifth colon, colons and slashes included.
+        ("arn:aws:sts::*:assumed-role/x/*", "arn:aws:sts::111122223333:assumed-role/x/a:b/c", True),
+        ("arn:aws:sts::*:assumed-role/x/*", "arn:aws:sts::111122223333:assumed-role/y/a", False),
+        # A value that is not an ARN matches no ARN pattern.
+        ("*:*:*:*:*:*", "role/x", False),
+    ],
+)
+def test_arn_operators_match_each_arn_component_separately(operator, negated, pattern, arn, matches):
+    deny = {"Effect": "Deny", "Action": "*", "Resource": "*", "Condition": {operator: {"aws:PrincipalArn": pattern}}}
+    denied = scp_decision([policy(deny)], Request("s3:GetObject", context={"aws:PrincipalArn": arn}))
+    assert (denied is Decision.EXPLICIT_DENY) is (matches != negated)
+
+
+def test_arn_pattern_without_six_components_fails_loudly():
+    deny = {"Effect": "Deny", "Action": "*", "Resource": "*", "Condition": {"ArnNotEquals": {"aws:PrincipalArn": "*"}}}
+    with pytest.raises(UnsupportedPolicyFeature):
+        scp_decision([policy(deny)], Request("s3:GetObject", context={"aws:PrincipalArn": "arn:aws:iam::1:role/x"}))
+
+
+@pytest.mark.parametrize("operator", ["ArnLike", "ArnEquals", "ArnNotLike", "ArnNotEquals", "ArnLikeIfExists"])
+@pytest.mark.parametrize(
+    "context",
+    [
+        # The first value already matches, so the malformed one is never compared.
+        {"aws:PrincipalArn": "arn:aws:iam::1:role/x"},
+        # The key is missing, so no value is compared at all.
+        {},
+    ],
+)
+def test_malformed_arn_pattern_fails_loudly_even_when_it_is_never_compared(operator, context):
+    values = ["arn:aws:iam::*:role/x", "*"]
+    deny = {"Effect": "Deny", "Action": "*", "Resource": "*", "Condition": {operator: {"aws:PrincipalArn": values}}}
+    with pytest.raises(UnsupportedPolicyFeature, match="six components"):
+        scp_decision([policy(deny)], Request("s3:GetObject", context=context))
 
 
 @pytest.mark.parametrize(
@@ -73,7 +118,9 @@ def test_wildcard_spans_colons_and_slashes():
     ],
 )
 def test_missing_key_semantics(operator, expected):
-    deny = {"Effect": "Deny", "Action": "*", "Resource": "*", "Condition": {operator: {"aws:SomeKey": "x"}}}
+    # A well-formed ARN, because the ARN operators reject anything else even when the key is missing.
+    value = "arn:aws:iam::1:role/x"
+    deny = {"Effect": "Deny", "Action": "*", "Resource": "*", "Condition": {operator: {"aws:SomeKey": value}}}
     denied = scp_decision([policy(deny)], Request("s3:GetObject")) is Decision.EXPLICIT_DENY
     assert denied is expected
 

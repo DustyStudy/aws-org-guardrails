@@ -207,10 +207,10 @@ run "ses_statement_keys_on_iam_users" {
     condition = one([
       for s in jsondecode(output.scp_policies["core"]).Statement : s.Condition if s.Sid == "DenySesToIamUsers"
       ]) == {
-      StringEquals = { "aws:PrincipalType" = "User" }
+      StringEquals = { "aws:PrincipalType" = ["User", "FederatedUser"] }
       ArnNotLike   = { "aws:PrincipalArn" = ["arn:aws:iam::*:user/ses-smtp-*"] }
     }
-    error_message = "The SES deny must apply to IAM users only, minus the listed SMTP users."
+    error_message = "The SES deny must apply to IAM users and their sts:GetFederationToken sessions only, minus the listed SMTP users."
   }
 }
 
@@ -220,6 +220,28 @@ run "ses_exemption_must_be_an_iam_user" {
   variables {
     deny_ses_to_iam_users              = true
     ses_iam_user_exempt_principal_arns = ["arn:aws:iam::*:role/mailer"]
+  }
+
+  expect_failures = [var.ses_iam_user_exempt_principal_arns]
+}
+
+run "ses_exemption_cannot_be_every_iam_user" {
+  command = plan
+
+  variables {
+    deny_ses_to_iam_users              = true
+    ses_iam_user_exempt_principal_arns = ["arn:aws:iam::*:user/*"]
+  }
+
+  expect_failures = [var.ses_iam_user_exempt_principal_arns]
+}
+
+run "ses_exemption_cannot_be_every_iam_user_under_a_path" {
+  command = plan
+
+  variables {
+    deny_ses_to_iam_users              = true
+    ses_iam_user_exempt_principal_arns = ["arn:aws:iam::*:user/*/?*"]
   }
 
   expect_failures = [var.ses_iam_user_exempt_principal_arns]
@@ -401,11 +423,34 @@ run "rejects_root_delegated_path" {
   expect_failures = [var.delegated_role_path]
 }
 
+run "rejects_wildcard_delegated_path" {
+  command = plan
+
+  variables {
+    delegated_role_path = "/*/"
+  }
+
+  expect_failures = [var.delegated_role_path]
+}
+
 run "rejects_empty_protected_prefix" {
   command = plan
 
   variables {
     protected_role_name_prefixes = [""]
+  }
+
+  expect_failures = [var.protected_role_name_prefixes]
+}
+
+run "rejects_wildcard_only_protected_prefix" {
+  command = plan
+
+  variables {
+    # With "*" as a prefix, role/* would pass the protected-prefix check of
+    # every exempt role list and exempt every role.
+    protected_role_name_prefixes = ["OrganizationAccountAccessRole", "security-", "*"]
+    exempt_principal_arns        = ["arn:aws:iam::*:role/*"]
   }
 
   expect_failures = [var.protected_role_name_prefixes]

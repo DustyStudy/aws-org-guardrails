@@ -30,7 +30,7 @@ variable "ai_service_principals" {
 
 variable "sensitive_wildcard_services" {
   type        = list(string)
-  description = "IAM service prefixes where \"<service>:*\" combined with Resource \"*\" is flagged as over-broad."
+  description = "IAM service prefixes (case-insensitive) where \"<service>:*\" on every resource of the service (Resource \"*\", a type-wide ARN such as arn:aws:s3:::*, or NotResource) is flagged as over-broad."
   default     = ["iam", "ec2", "s3", "kms", "organizations", "sts"]
 }
 

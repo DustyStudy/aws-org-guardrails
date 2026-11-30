@@ -34,7 +34,10 @@ locals {
     Statement = [{
       Sid    = "DenyDisallowedFoundationModels"
       Effect = "Deny"
-      Action = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+      # InvokeModel* also covers InvokeModelWithResponseStream and the
+      # bidirectional stream. CreateModelInvocationJob is left out on
+      # purpose: a NotResource deny could block batch jobs on allowed models.
+      Action = "bedrock:InvokeModel*"
       # Inference profiles (e.g. us.anthropic.*) are separate resource ARNs
       # that Bedrock authorizes alongside the underlying foundation-model
       # ARN, so they're allowed here and the model allow-list still applies.
@@ -57,8 +60,11 @@ locals {
   # Humans should reach Bedrock through Identity Center and workloads
   # through roles, so an IAM user (access key, console password or Bedrock
   # API key, which is also bound to an IAM user) has no business here.
-  # aws:PrincipalType is "User" only for IAM users, never for roles or
-  # federated sessions.
+  # aws:PrincipalType is "User" for IAM users and "FederatedUser" for the
+  # sessions their keys mint with sts:GetFederationToken, which would
+  # otherwise get around the deny. Roles and Identity Center or SAML
+  # sessions are "AssumedRole" and are not matched. The exemption lists user
+  # ARNs, so an exempt user's federated sessions stay denied.
   deny_bedrock_long_term_credentials_content = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -79,7 +85,7 @@ locals {
       ]
       Resource = "*"
       Condition = merge(
-        { StringEquals = { "aws:PrincipalType" = "User" } },
+        { StringEquals = { "aws:PrincipalType" = ["User", "FederatedUser"] } },
         length(var.bedrock_iam_user_exempt_principal_arns) > 0 ? {
           ArnNotLike = { "aws:PrincipalArn" = var.bedrock_iam_user_exempt_principal_arns }
         } : {}

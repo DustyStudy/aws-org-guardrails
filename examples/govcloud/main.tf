@@ -1,6 +1,6 @@
-# GovCloud (US) rollout. The modules read the partition from the provider,
-# so the only differences from the commercial example are the region, the
-# aws-us-gov ARNs for exempt principals and the us-gov-* allowed regions.
+# GovCloud (US) rollout. The modules and the ARNs below read the partition
+# from the provider, so the only differences from the commercial example are
+# the region, the FIPS endpoints and the us-gov-* allowed regions.
 # The policies module rejects a mix of partitions at plan time.
 
 terraform {
@@ -26,8 +26,16 @@ provider "aws" {
   use_fips_endpoint = true
 
   assume_role {
-    role_arn = "arn:aws-us-gov:iam::${var.workload_account_id}:role/OrganizationAccountAccessRole"
+    role_arn = "arn:${local.partition}:iam::${var.workload_account_id}:role/OrganizationAccountAccessRole"
   }
+}
+
+# Read through the default provider, which the workload provider's
+# assume_role can depend on.
+data "aws_partition" "current" {}
+
+locals {
+  partition = data.aws_partition.current.partition
 }
 
 variable "workload_ou_ids" {
@@ -45,8 +53,8 @@ module "scp_baseline" {
 
   target_ids = var.workload_ou_ids
   exempt_principal_arns = [
-    "arn:aws-us-gov:iam::*:role/security-breakglass",
-    "arn:aws-us-gov:iam::*:role/security-pipeline",
+    "arn:${local.partition}:iam::*:role/security-breakglass",
+    "arn:${local.partition}:iam::*:role/security-pipeline",
   ]
   allowed_regions = ["us-gov-west-1", "us-gov-east-1"]
 }

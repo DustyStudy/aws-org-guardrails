@@ -28,8 +28,16 @@ provider "aws" {
   region = "us-east-1"
 
   assume_role {
-    role_arn = "arn:aws:iam::${var.workload_account_id}:role/OrganizationAccountAccessRole"
+    role_arn = "arn:${local.partition}:iam::${var.workload_account_id}:role/OrganizationAccountAccessRole"
   }
+}
+
+# Read through the default provider, which the workload provider's
+# assume_role can depend on.
+data "aws_partition" "current" {}
+
+locals {
+  partition = data.aws_partition.current.partition
 }
 
 variable "workload_ou_ids" {
@@ -59,8 +67,8 @@ module "scp_baseline" {
 
   target_ids = var.workload_ou_ids
   exempt_principal_arns = [
-    "arn:aws:iam::*:role/security-breakglass",
-    "arn:aws:iam::*:role/security-pipeline",
+    "arn:${local.partition}:iam::*:role/security-breakglass",
+    "arn:${local.partition}:iam::*:role/security-pipeline",
   ]
   allowed_regions = ["us-east-1", "us-west-2"]
 }
@@ -81,7 +89,7 @@ module "identity_center" {
   permission_sets = {
     Developer = {
       description         = "Build and run workloads inside the permissions boundary"
-      managed_policy_arns = ["arn:aws:iam::aws:policy/PowerUserAccess"]
+      managed_policy_arns = ["arn:${local.partition}:iam::aws:policy/PowerUserAccess"]
       permissions_boundary = {
         customer_managed_policy = {
           name = module.boundary.policy_name
@@ -92,9 +100,9 @@ module "identity_center" {
     SecurityAuditor = {
       description         = "Read-only security review"
       session_duration    = "PT4H"
-      managed_policy_arns = ["arn:aws:iam::aws:policy/SecurityAudit", "arn:aws:iam::aws:policy/job-function/ViewOnlyAccess"]
+      managed_policy_arns = ["arn:${local.partition}:iam::aws:policy/SecurityAudit", "arn:${local.partition}:iam::aws:policy/job-function/ViewOnlyAccess"]
       permissions_boundary = {
-        managed_policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
+        managed_policy_arn = "arn:${local.partition}:iam::aws:policy/ReadOnlyAccess"
       }
     }
   }

@@ -111,7 +111,40 @@ run "rejects_unknown_bundle_names" {
     enabled_bundles = ["core", "no-such-bundle"]
   }
 
-  expect_failures = [aws_organizations_policy.this]
+  expect_failures = [var.enabled_bundles]
+}
+
+# The next three used to plan zero SCPs without an error: the old check sat
+# on the policy resource, which has no instances when no bundle is enabled.
+run "rejects_empty_bundle_list" {
+  command = plan
+
+  variables {
+    enabled_bundles = []
+  }
+
+  expect_failures = [var.enabled_bundles]
+}
+
+run "rejects_only_unknown_bundle_names" {
+  command = plan
+
+  variables {
+    enabled_bundles = ["no-such-bundle"]
+  }
+
+  expect_failures = [var.enabled_bundles]
+}
+
+run "rejects_only_a_bundle_that_is_turned_off" {
+  command = plan
+
+  variables {
+    enabled_bundles           = ["region-restriction"]
+    enable_region_restriction = false
+  }
+
+  expect_failures = [var.enabled_bundles]
 }
 
 run "rejects_malformed_target_ids" {

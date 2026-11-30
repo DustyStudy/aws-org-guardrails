@@ -4,9 +4,10 @@ Scans every IAM role's trust policy for AI/agent service principals
 Lambda execution roles behind every Bedrock Agent's action groups - and
 for any matching role, checks its attached and inline policies for
 overly-broad grants: full admin, a service-wide wildcard on a sensitive
-service combined with Resource "*", a cross-agent or secret-reading
-action on every resource of its type, or the AdministratorAccess managed
-policy. Publishes a summary to SNS. Detective only - no remediation,
+service or a cross-agent or secret-reading action on every resource of
+a type, or the AdministratorAccess managed policy. Publishes a summary
+to SNS; if that fails the invocation fails, so Lambda retries it and
+then sends the event to the dead-letter queue. Detective only - no remediation,
 since automatically stripping a role's permissions could break its
 intended function; a human should review and right-size these roles
 deliberately.
@@ -40,9 +41,11 @@ Env vars:
                                 roles (default covers Bedrock, Bedrock
                                 AgentCore, SageMaker, Amazon Q)
   SENSITIVE_WILDCARD_SERVICES - comma-separated list of IAM service
-                                prefixes where "<service>:*" + Resource "*"
-                                is flagged (default: iam, ec2, s3, kms,
-                                organizations, sts)
+                                prefixes, in any case, where "<service>:*"
+                                is flagged when allowed on every resource
+                                of a type ("*", "arn:aws:s3:::*", "key/*")
+                                or with NotResource (default: iam, ec2,
+                                s3, kms, organizations, sts)
   SENSITIVE_UNSCOPED_ACTIONS  - comma-separated list of actions flagged
                                 when allowed on every resource of their
                                 type ("*", "runtime/*", "secret:*"). The
@@ -62,7 +65,7 @@ import re
 from fnmatch import fnmatchcase
 
 import boto3
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 logger = logging.getLogger()
 logger.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
@@ -83,7 +86,7 @@ AI_SERVICE_PRINCIPALS = [
     if s.strip()
 ]
 SENSITIVE_WILDCARD_SERVICES = [
-    s.strip()
+    s.strip().lower()
     for s in os.environ.get("SENSITIVE_WILDCARD_SERVICES", "iam,ec2,s3,kms,organizations,sts").split(",")
     if s.strip()
 ]
@@ -101,6 +104,11 @@ SENSITIVE_UNSCOPED_ACTIONS = [
 TYPE_WIDE_RESOURCE = re.compile("[A-Za-z0-9_-]+[/:][*]")
 CHECK_BEDROCK_AGENT_ACTION_GROUPS = os.environ.get("CHECK_BEDROCK_AGENT_ACTION_GROUPS", "true").lower() == "true"
 ADMIN_POLICY_ARN_SUFFIX = "/AdministratorAccess"
+# A failed read, API error or not: botocore raises BotoCoreError when, say,
+# the region has no bedrock-agent endpoint. Either is a gap, not a crash that
+# would discard the findings already collected.
+READ_ERRORS = (ClientError, BotoCoreError)
+SNS_MAX_MESSAGE_BYTES = 262144
 
 # What this run could not read. Reset per invocation; a non-empty list means
 # a clean result is not proof that nothing is over-permissioned.
@@ -118,8 +126,29 @@ def _notify(subject, message):
         return
     try:
         sns.publish(TopicArn=SNS_TOPIC_ARN, Subject=subject[:100], Message=message)
-    except ClientError:
+    except Exception:
+        # The notification is this audit's only output: fail the invocation
+        # so Lambda's retries and dead-letter queue see it.
         logger.exception("Failed to publish SNS notification")
+        raise
+
+
+def _fit(intro, entries, noun):
+    """Joins (text, count) entries after `intro`, keeping the message under
+    SNS's size limit: a publish over it is rejected and would lose the lot.
+    What doesn't fit is replaced by a count; callers log every entry."""
+    budget = SNS_MAX_MESSAGE_BYTES - len(intro.encode()) - 200  # 200: room for the note
+    kept = []
+    for i, (text, _) in enumerate(entries):
+        budget -= len(text.encode()) + 1
+        if budget < 0:
+            dropped = sum(count for _, count in entries[i:])
+            kept.append(
+                f"\n[truncated: {dropped} more {noun} not shown; the full list is in this function's CloudWatch logs]"
+            )
+            break
+        kept.append(text)
+    return intro + "\n".join(kept)
 
 
 def _principals_from_trust_policy(trust_policy):
@@ -156,13 +185,20 @@ def _unscoped_resource(service, resources):
     """Returns the first resource that covers every resource of a type in
     `service`, or None. Other services' ARNs in the same statement are
     ignored, so a wide log-group ARN doesn't flag a scoped secret."""
+    # sts:AssumeRole resources are IAM role ARNs.
+    arn_services = (service, "*", "iam") if service == "sts" else (service, "*")
     for resource in resources:
         if resource == "*":
             return resource
         parts = resource.split(":", 5) if isinstance(resource, str) else []
-        if len(parts) != 6 or parts[2] not in (service, "*"):
+        if len(parts) != 6 or parts[2] not in arn_services:
             continue
-        if parts[5] == "*" or TYPE_WIDE_RESOURCE.fullmatch(parts[5]):
+        # S3 bucket ARNs (no account field) have no resource type: "bucket/*"
+        # is one bucket's objects, not every resource of type "bucket". A
+        # bucket segment of only "*" ("*/*") is objects in every bucket.
+        typed = parts[2] != "s3" or parts[4]
+        every_bucket = not typed and set(parts[5].partition("/")[0]) == {"*"}
+        if parts[5] == "*" or every_bucket or (typed and TYPE_WIDE_RESOURCE.fullmatch(parts[5])):
             return resource
     return None
 
@@ -183,13 +219,15 @@ def _statement_is_risky(statement):
     if statement.get("NotAction") is not None and has_wildcard_resource:
         return "Allow with NotAction on Resource '*' (grants everything except the listed actions)"
 
-    if has_wildcard_resource:
-        for action in actions:
-            if ":" not in action:
-                continue
-            service, _, rest = action.partition(":")
-            if rest == "*" and service in SENSITIVE_WILDCARD_SERVICES:
-                return f"service-wide wildcard action ({action}) with Resource '*'"
+    for action in actions:
+        service, _, rest = action.partition(":")
+        if rest != "*" or service not in SENSITIVE_WILDCARD_SERVICES:
+            continue
+        if statement.get("NotResource") is not None:
+            return f"service-wide wildcard action ({action}) with NotResource (every resource except the listed ones)"
+        resource = _unscoped_resource(service, resources)
+        if resource:
+            return f"service-wide wildcard action ({action}) with Resource '{resource}'"
 
     not_actions = [a.lower() for a in _as_list(statement.get("NotAction"))]
     for sensitive in SENSITIVE_UNSCOPED_ACTIONS:
@@ -223,7 +261,7 @@ def _evaluate_role(role_name):
     try:
         paginator = iam.get_paginator("list_attached_role_policies")
         attached = [p for page in paginator.paginate(RoleName=role_name) for p in page.get("AttachedPolicies", [])]
-    except ClientError:
+    except READ_ERRORS:
         _record_gap("Failed to list attached policies for role %s", role_name)
         attached = []
 
@@ -242,13 +280,13 @@ def _evaluate_role(role_name):
             version_id = iam.get_policy(PolicyArn=policy_arn)["Policy"]["DefaultVersionId"]
             doc = iam.get_policy_version(PolicyArn=policy_arn, VersionId=version_id)["PolicyVersion"]["Document"]
             _evaluate_policy_document(doc, f"managed policy {policy['PolicyName']}", findings)
-        except ClientError:
+        except READ_ERRORS:
             _record_gap("Failed to evaluate managed policy %s for role %s", policy.get("PolicyName"), role_name)
 
     try:
         paginator = iam.get_paginator("list_role_policies")
         inline_names = [n for page in paginator.paginate(RoleName=role_name) for n in page.get("PolicyNames", [])]
-    except ClientError:
+    except READ_ERRORS:
         _record_gap("Failed to list inline policies for role %s", role_name)
         inline_names = []
 
@@ -256,7 +294,7 @@ def _evaluate_role(role_name):
         try:
             doc = iam.get_role_policy(RoleName=role_name, PolicyName=name)["PolicyDocument"]
             _evaluate_policy_document(doc, f"inline policy {name}", findings)
-        except ClientError:
+        except READ_ERRORS:
             _record_gap("Failed to evaluate inline policy %s for role %s", name, role_name)
 
     return findings
@@ -267,7 +305,7 @@ def _iter_roles():
         paginator = iam.get_paginator("list_roles")
         for page in paginator.paginate():
             yield from page.get("Roles", [])
-    except ClientError:
+    except READ_ERRORS:
         _record_gap("Failed to list IAM roles; roles on this and later pages were not audited")
 
 
@@ -276,7 +314,7 @@ def _iter_bedrock_agents():
         paginator = bedrock_agent.get_paginator("list_agents")
         for page in paginator.paginate():
             yield from page.get("agentSummaries", [])
-    except ClientError:
+    except READ_ERRORS:
         _record_gap("Failed to list Bedrock Agents")
 
 
@@ -295,21 +333,21 @@ def _iter_action_group_lambda_arns(agent_id):
                     detail = bedrock_agent.get_agent_action_group(
                         agentId=agent_id, agentVersion="DRAFT", actionGroupId=action_group_id
                     )["agentActionGroup"]
-                except ClientError:
+                except READ_ERRORS:
                     _record_gap("Failed to get action group %s for agent %s", action_group_id, agent_id)
                     continue
                 executor = detail.get("actionGroupExecutor", {})
                 lambda_arn = executor.get("lambda")
                 if lambda_arn:
                     yield summary.get("actionGroupName", action_group_id), lambda_arn
-    except ClientError:
+    except READ_ERRORS:
         _record_gap("Failed to list action groups for agent %s", agent_id)
 
 
 def _role_name_from_lambda_arn(lambda_arn):
     try:
         role_arn = lambda_client.get_function(FunctionName=lambda_arn)["Configuration"]["Role"]
-    except ClientError:
+    except READ_ERRORS:
         _record_gap("Failed to get function configuration for %s", lambda_arn)
         return None
     # arn:partition:iam::account:role/name (or role/path/name)
@@ -367,7 +405,7 @@ def lambda_handler(event, context):
             seen_role_names.add(role_name)
             try:
                 role_arn = iam.get_role(RoleName=role_name)["Role"]["Arn"]
-            except ClientError:
+            except READ_ERRORS:
                 role_arn = "(unknown)"
             flagged_roles.append(
                 {
@@ -379,21 +417,25 @@ def lambda_handler(event, context):
             )
 
     if flagged_roles:
-        lines = []
+        entries = []
         for r in flagged_roles:
-            lines.append(f"\nRole: {r['role_name']} ({r['role_arn']})")
-            lines.append(f"  {r['context']}")
-            for f in r["findings"]:
-                lines.append(f"  - [{f['source']}] {f['sid']}: {f['reason']}")
+            lines = [f"\nRole: {r['role_name']} ({r['role_arn']})", f"  {r['context']}"]
+            lines += [f"  - [{f['source']}] {f['sid']}: {f['reason']}" for f in r["findings"]]
+            text = "\n".join(lines)
+            # Logged per role, so the full findings survive a truncated or failed notification.
+            logger.warning("Over-permissioned AI/agent role:%s", text)
+            entries.append((text, len(r["findings"])))
 
         _notify(
             subject=f"AI agent IAM audit: {len(flagged_roles)} over-permissioned role(s) found",
-            message=(
+            message=_fit(
                 "The following IAM roles are trusted by an AI/agent service, or "
                 "execute a Bedrock Agent action group, and carry broader "
                 "permissions than typically necessary. Review and "
                 "right-size these deliberately - this audit does not "
-                "modify anything.\n" + "\n".join(lines)
+                "modify anything.\n",
+                entries,
+                "finding(s)",
             ),
         )
     else:
@@ -402,10 +444,12 @@ def lambda_handler(event, context):
     if _gaps:
         _notify(
             subject=f"AI agent IAM audit INCOMPLETE: {len(_gaps)} item(s) could not be read",
-            message=(
+            message=_fit(
                 "The audit could not read the items below, so roles or policies may have been "
                 "skipped and a clean result is not proof of a clean account. Check the audit "
-                "role's permissions and the Lambda logs.\n\n" + "\n".join(f"- {g}" for g in _gaps)
+                "role's permissions and the Lambda logs.\n\n",
+                [(f"- {g}", 1) for g in _gaps],
+                "item(s)",
             ),
         )
 

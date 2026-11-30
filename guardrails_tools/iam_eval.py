@@ -10,6 +10,8 @@ It is deliberately not a full IAM simulator:
 * Only the condition operators listed in ``_OPERATORS`` are supported. Any other
   operator raises ``UnsupportedPolicyFeature`` instead of being ignored, so a
   new statement can never pass a test just because the evaluator skipped it.
+* ARN operators need a pattern with all six ARN components; anything else
+  raises too.
 * Multi-valued context keys and ``ForAnyValue``/``ForAllValues`` are not
   supported, for the same reason.
 * Resource ARNs with a policy variable in the account field raise too. IAM
@@ -129,6 +131,20 @@ def _string_like(pattern: str, value: str) -> bool:
     return glob_match(pattern, value)
 
 
+def _arn_components(pattern: str) -> list[str]:
+    parts = pattern.split(":", 5)
+    if len(parts) != 6:
+        raise UnsupportedPolicyFeature(f"ARN pattern without six components: {pattern!r}")
+    return parts
+
+
+def _arn_like(pattern: str, value: str) -> bool:
+    # IAM compares the six colon-separated ARN components one by one, so a
+    # wildcard never crosses a colon except inside the resource (the sixth).
+    wanted, actual = _arn_components(pattern), value.split(":", 5)
+    return len(actual) == 6 and all(glob_match(w, a) for w, a in zip(wanted, actual, strict=True))
+
+
 def _bool(pattern: str, value: str) -> bool:
     return pattern.lower() == value.lower()
 
@@ -180,10 +196,10 @@ _OPERATORS: dict[str, tuple[Any, bool]] = {
     "StringLike": (_string_like, False),
     "StringNotLike": (_string_like, True),
     # IAM's ArnEquals and ArnLike both accept wildcards.
-    "ArnEquals": (_string_like, False),
-    "ArnLike": (_string_like, False),
-    "ArnNotEquals": (_string_like, True),
-    "ArnNotLike": (_string_like, True),
+    "ArnEquals": (_arn_like, False),
+    "ArnLike": (_arn_like, False),
+    "ArnNotEquals": (_arn_like, True),
+    "ArnNotLike": (_arn_like, True),
     "Bool": (_bool, False),
     "NumericEquals": (_numeric_equals, False),
     "NumericNotEquals": (_numeric_equals, True),
@@ -208,6 +224,15 @@ def _condition_holds(operator: str, key: str, values: Any, request: Request) -> 
     if base not in _OPERATORS:
         raise UnsupportedPolicyFeature(f"condition operator {operator!r} is not supported")
     matcher, negated = _OPERATORS[base]
+
+    if matcher is _arn_like:
+        # Every value is checked up front: a missing key returns before any
+        # comparison and the loop below stops at the first match, so a
+        # malformed pattern would otherwise go unnoticed.
+        for raw in _as_list(values):
+            pattern = substitute_variables(str(raw), request)
+            if pattern is not None:
+                _arn_components(pattern)
 
     if actual is None:
         # A missing key makes positive operators false and negated operators

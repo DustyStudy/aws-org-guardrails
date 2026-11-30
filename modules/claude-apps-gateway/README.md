@@ -46,7 +46,8 @@ everything else, including the ECS service.
   `create_bedrock_vpc_endpoint = false` to skip)
 - **KMS encryption throughout** — a customer-managed key for Secrets
   Manager, the ECR repository, and the ECS log group; RDS storage
-  encryption; access logs delivered to a dedicated, encrypted S3 bucket
+  encryption; access logs delivered to a dedicated, encrypted, TLS-only
+  S3 bucket
 - **RDS hardening** — Performance Insights, Enhanced Monitoring,
   automatic minor-version upgrades, IAM database authentication enabled
   (available alongside password auth, not replacing it), PostgreSQL log
@@ -58,6 +59,7 @@ everything else, including the ECS service.
 
 ## Prerequisites
 
+- The `hashicorp/aws` provider 6.x (`>= 6.0, < 7.0`)
 - A VPC with at least two private subnets in different Availability
   Zones, with outbound internet access via a NAT gateway
 - An OIDC identity provider with a web application registered for the

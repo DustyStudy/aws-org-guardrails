@@ -39,7 +39,7 @@ renders and checks the statements.
 | `notebooks_need_vpc_no_internet_no_root` | Notebooks with direct internet access, root access, or no VPC subnets are denied |
 | `sagemaker_requires_kms_keys` | Notebooks and training jobs without a volume or output KMS key are denied |
 | `model_allow_list_keeps_inference_profiles` | With the allow-list on, only the allowed models and inference profiles are exempt from the deny |
-| `bedrock_denied_to_iam_users_only` | The Bedrock deny keys only on `aws:PrincipalType = User` and covers invocation, Bedrock API keys, model discovery and model enablement |
+| `bedrock_denied_to_iam_users_only` | The Bedrock deny keys only on `aws:PrincipalType` `User` and `FederatedUser` (roles and Identity Center sessions are untouched) and covers invocation, Bedrock API keys, model discovery and model enablement |
 | `bedrock_iam_user_exemptions_render` | Exempt IAM users are carved out with `ArnNotLike` on `aws:PrincipalArn` |
 | `bedrock_exemption_must_be_an_iam_user` | An exemption that isn't an IAM user ARN is rejected at plan time |
 | `disabled_policies_are_not_created` | Turning every policy off creates no policies and no attachments |
