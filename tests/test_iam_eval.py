@@ -56,9 +56,37 @@ def test_not_resource_matches_everything_else():
     assert scp_decision([policy(deny)], Request("iam:PassRole", "arn:aws:iam::1:role/Admin")) is Decision.EXPLICIT_DENY
 
 
-def test_wildcard_spans_colons_and_slashes():
-    assert glob_match("arn:aws:iam::*:role/ops-*", "arn:aws:iam::123456789012:role/ops-a/b")
+def test_string_wildcard_spans_colons_and_slashes():
+    assert glob_match("arn:aws:iam::*/b", "arn:aws:iam::123456789012:role/ops-a/b")
     assert not glob_match("arn:aws:iam::?:root", "arn:aws:iam::12:root")
+
+
+@pytest.mark.parametrize(("operator", "negated"), [("ArnLike", False), ("ArnEquals", False), ("ArnNotLike", True)])
+@pytest.mark.parametrize(
+    ("pattern", "arn", "matches"),
+    [
+        ("arn:aws:iam::*:role/x", "arn:aws:iam::111122223333:role/x", True),
+        # A wildcard stays inside its own colon-separated component.
+        ("arn:aws:iam::*:role/x", "arn:aws:iam::1:extra:role/x", False),
+        ("arn:*:iam::*:role/x", "arn:aws-us-gov:iam::111122223333:role/x", True),
+        ("arn:aws:iam::?:role/x", "arn:aws:iam::12:role/x", False),
+        # The resource is everything after the fifth colon, colons and slashes included.
+        ("arn:aws:sts::*:assumed-role/x/*", "arn:aws:sts::111122223333:assumed-role/x/a:b/c", True),
+        ("arn:aws:sts::*:assumed-role/x/*", "arn:aws:sts::111122223333:assumed-role/y/a", False),
+        # A value that is not an ARN matches no ARN pattern.
+        ("*:*:*:*:*:*", "role/x", False),
+    ],
+)
+def test_arn_operators_match_each_arn_component_separately(operator, negated, pattern, arn, matches):
+    deny = {"Effect": "Deny", "Action": "*", "Resource": "*", "Condition": {operator: {"aws:PrincipalArn": pattern}}}
+    denied = scp_decision([policy(deny)], Request("s3:GetObject", context={"aws:PrincipalArn": arn}))
+    assert (denied is Decision.EXPLICIT_DENY) is (matches != negated)
+
+
+def test_arn_pattern_without_six_components_fails_loudly():
+    deny = {"Effect": "Deny", "Action": "*", "Resource": "*", "Condition": {"ArnNotEquals": {"aws:PrincipalArn": "*"}}}
+    with pytest.raises(UnsupportedPolicyFeature):
+        scp_decision([policy(deny)], Request("s3:GetObject", context={"aws:PrincipalArn": "arn:aws:iam::1:role/x"}))
 
 
 @pytest.mark.parametrize(

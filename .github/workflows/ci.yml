@@ -56,7 +56,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           tflint --init
-          tflint --recursive --minimum-failure-severity=warning
+          tflint --recursive --config "$(pwd)/.tflint.hcl" --minimum-failure-severity=warning
 
   terraform-test:
     name: terraform test (Terraform ${{ matrix.terraform }})
@@ -84,7 +84,8 @@ jobs:
           terraform_version: ${{ matrix.terraform }}
           terraform_wrapper: false
 
-      # Plan-only tests with a mocked AWS provider: no credentials, no API calls.
+      # Mocked providers only (some runs use command = apply against the mocks):
+      # no credentials, no API calls, nothing created.
       - name: terraform test
         run: |
           status=0

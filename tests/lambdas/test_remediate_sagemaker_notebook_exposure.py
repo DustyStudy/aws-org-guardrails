@@ -130,11 +130,15 @@ def test_auto_restart_starts_it_again(make_fn):
 
 
 def test_stop_event_without_pending_tag_does_nothing(make_fn):
-    fn = make_fn(_description(status="Stopped"))
+    # Non-compliant on both counts, so only the missing tag holds remediation back.
+    fn = make_fn(_description(status="Stopped", internet="Enabled", root="Enabled"), AUTO_RESTART="true")
 
     fn.lambda_handler(_stopped_event(), None)
 
     fn.sagemaker.update_notebook_instance.assert_not_called()
+    fn.sagemaker.delete_tags.assert_not_called()
+    fn.sagemaker.start_notebook_instance.assert_not_called()
+    fn.sns.publish.assert_not_called()
 
 
 def test_already_stopped_notebook_is_fixed_in_one_pass(make_fn):

@@ -39,8 +39,9 @@ There are two independent discovery paths, because they catch different roles:
 **Both paths converge on the same check:** for every discovered role, the
 Lambda inspects attached managed and inline policies for a full
 wildcard action, a service-wide wildcard on one of
-`sensitive_wildcard_services` combined with `Resource: "*"`, one of
-`sensitive_unscoped_actions` on every resource of its type, or the
+`sensitive_wildcard_services` or one of `sensitive_unscoped_actions`
+allowed on every resource of a type (`*`, `arn:aws:s3:::*`, `key/*`) or
+with `NotResource`, or the
 `AdministratorAccess` managed policy. Any role with findings is included
 in a single SNS summary, noting how it was discovered.
 
@@ -72,6 +73,12 @@ If any IAM, Bedrock Agents or Lambda read fails, the run sends a separate
 and the result has `"complete": false`. A run with no findings is only a
 clean bill of health when it is complete.
 
+If publishing to SNS fails, the invocation fails, so the error shows up in
+Lambda errors, retries and the dead-letter queue instead of a silent
+success. A summary that would exceed SNS's 256 KB limit is truncated with a
+note; every flagged role is also logged to the function's CloudWatch log
+group.
+
 Upgrade notes: the audit Lambda's role gains read access
 (`iam:GetPolicy`, `iam:GetPolicyVersion`) to the account's customer-managed
 policies, and the first run after upgrade can report roles it did not
@@ -90,7 +97,7 @@ module "ai_agent_iam_auditor" {
 }
 ```
 
-Requires the `hashicorp/archive` provider in addition to `hashicorp/aws`.
+Requires `hashicorp/aws` 6.x (`>= 6.0, < 7.0`) and the `hashicorp/archive` provider.
 Works the same in GovCloud.
 
 ## Inputs
@@ -101,7 +108,7 @@ Works the same in GovCloud.
 | `notification_email` | Email to subscribe to the SNS topic (optional) | `""` |
 | `schedule_expression` | EventBridge schedule | `rate(1 day)` |
 | `ai_service_principals` | Trust-policy service principals treated as "AI/agent" | Bedrock, Bedrock AgentCore, SageMaker, Q, Q Business |
-| `sensitive_wildcard_services` | Services where `<service>:*` + `Resource: "*"` is flagged | iam, ec2, s3, kms, organizations, sts |
+| `sensitive_wildcard_services` | Service prefixes, in any case, where `<service>:*` is flagged when allowed on every resource of a type (`*`, `arn:aws:s3:::*`, `key/*`) or with `NotResource` | iam, ec2, s3, kms, organizations, sts |
 | `sensitive_unscoped_actions` | Actions flagged when allowed on every resource of their type | AgentCore invoke, memory and API-key actions, `secretsmanager:GetSecretValue` |
 | `check_bedrock_agent_action_groups` | Also audit Bedrock Agent action-group Lambda roles | `true` |
 | `code_signing_config_arn` | ARN of an existing code-signing config (optional) | `null` |
@@ -127,7 +134,9 @@ Works the same in GovCloud.
   still be reported.
 - A type-wide resource is `*` or one type followed by a wildcard. A
   wildcard deeper in a nested resource path (for example under an
-  AgentCore token vault) is not reported.
+  AgentCore token vault) is not reported. S3 bucket ARNs have no type:
+  `arn:aws:s3:::my-bucket/*` is one bucket's objects and is not reported,
+  and neither is `arn:aws:s3:::*/*`.
 - AgentCore roles are found by trust policy only. An agent whose role
   trusts a principal outside `ai_service_principals` is not audited.
 - Purely additive to [`ai-ml-guardrails`](../ai-ml-guardrails/): the SCPs

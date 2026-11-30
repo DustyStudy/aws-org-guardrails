@@ -295,3 +295,127 @@ def test_agentcore_role_scoped_to_its_own_agent_is_not_flagged(make_fn, action, 
     fn = make_fn(**_agentcore_role({"Effect": "Allow", "Action": action, "Resource": resource}))
 
     assert _flagged(fn) == []
+
+
+def test_managed_policy_document_is_evaluated(make_fn):
+    fn = make_fn(
+        [_role("agent", "bedrock.amazonaws.com")],
+        attached={"agent": [{"PolicyName": "tools", "PolicyArn": "arn:aws:iam::123456789012:policy/tools"}]},
+    )
+    fn.iam.get_policy.return_value = {"Policy": {"DefaultVersionId": "v3"}}
+    fn.iam.get_policy_version.return_value = {
+        "PolicyVersion": {
+            "Document": {"Statement": [{"Sid": "Wide", "Effect": "Allow", "Action": "*", "Resource": "*"}]}
+        }
+    }
+
+    assert _flagged(fn) == ["agent"]
+    fn.iam.get_policy_version.assert_called_once_with(
+        PolicyArn="arn:aws:iam::123456789012:policy/tools", VersionId="v3"
+    )
+    assert "[managed policy tools] Wide" in fn.sns.publish.call_args.kwargs["Message"]
+
+
+WIDE_OPEN = {"p": {"Statement": [{"Effect": "Allow", "Action": "*", "Resource": "*"}]}}
+
+
+def test_unreachable_bedrock_agent_endpoint_keeps_the_trust_path_findings(make_fn):
+    # A region without a bedrock-agent endpoint raises this, which is not a ClientError.
+    from botocore.exceptions import EndpointConnectionError
+
+    fn = make_fn([_role("agent", "bedrock.amazonaws.com")], inline={"agent": WIDE_OPEN})
+    paginator = MagicMock()
+    paginator.paginate.side_effect = EndpointConnectionError(endpoint_url="https://bedrock-agent.example")
+    fn.bedrock_agent.get_paginator.side_effect = None
+    fn.bedrock_agent.get_paginator.return_value = paginator
+
+    body = json.loads(fn.lambda_handler({}, None)["body"])
+
+    assert body["flagged_roles"] == ["agent"]
+    assert body["complete"] is False
+    findings, gaps = (call.kwargs for call in fn.sns.publish.call_args_list)
+    assert "full wildcard action" in findings["Message"]
+    assert "INCOMPLETE" in gaps["Subject"]
+    assert "Failed to list Bedrock Agents" in gaps["Message"]
+
+
+def test_a_failed_notification_fails_the_invocation(make_fn):
+    from botocore.exceptions import ClientError
+
+    fn = make_fn([_role("agent", "bedrock.amazonaws.com")], inline={"agent": WIDE_OPEN})
+    fn.sns.publish.side_effect = ClientError({"Error": {"Code": "KMSAccessDenied", "Message": "no"}}, "Publish")
+
+    # Raising makes the Lambda error, so its retries and dead-letter queue see it.
+    with pytest.raises(ClientError):
+        fn.lambda_handler({}, None)
+
+
+def test_a_summary_over_the_sns_size_limit_is_truncated_with_a_note(make_fn, caplog):
+    names = [f"agent-{i:04d}-{'x' * 50}" for i in range(1200)]
+    fn = make_fn([_role(n, "bedrock.amazonaws.com") for n in names], inline=dict.fromkeys(names, WIDE_OPEN))
+
+    with caplog.at_level("WARNING"):
+        assert len(_flagged(fn)) == 1200
+
+    message = fn.sns.publish.call_args.kwargs["Message"]
+    assert len(message.encode()) <= 262144
+    shown = message.count("\nRole: ")
+    assert 0 < shown < 1200
+    assert f"truncated: {1200 - shown} more finding(s)" in message
+    assert "CloudWatch logs" in message
+    # The roles cut from the message are still in the logs.
+    assert names[-1] in caplog.text
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        {"Action": "iam:*", "NotResource": "arn:aws:iam::123456789012:role/unused"},
+        {"Action": "iam:*", "Resource": "arn:aws:iam::*:*"},
+        {"Action": "s3:*", "Resource": "arn:aws:s3:::*"},
+        {"Action": "kms:*", "Resource": "arn:aws:kms:*:*:key/*"},
+        {
+            "Action": "IAM:*",
+            "Resource": ["arn:aws:logs:us-east-1:123456789012:log-group:mine", "arn:aws:iam::*:role/*"],
+        },
+    ],
+)
+def test_service_wildcard_on_every_resource_of_the_service_is_flagged(make_fn, statement):
+    fn = make_fn(
+        [_role("agent", "bedrock.amazonaws.com")],
+        inline={"agent": {"p": {"Statement": [{"Effect": "Allow", **statement}]}}},
+    )
+
+    assert _flagged(fn) == ["agent"]
+    assert "service-wide wildcard action" in fn.sns.publish.call_args.kwargs["Message"]
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        {"Action": "s3:*", "Resource": ["arn:aws:s3:::agent-data", "arn:aws:s3:::agent-data/*"]},
+        {"Action": "kms:*", "Resource": "arn:aws:kms:us-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"},
+        # A wide ARN from another service doesn't make iam:* unscoped.
+        {
+            "Action": ["iam:*", "logs:*"],
+            "Resource": ["arn:aws:logs:*:*:*", "arn:aws:iam::123456789012:role/agent-tool"],
+        },
+    ],
+)
+def test_service_wildcard_on_named_resources_is_not_flagged(make_fn, statement):
+    fn = make_fn(
+        [_role("agent", "bedrock.amazonaws.com")],
+        inline={"agent": {"p": {"Statement": [{"Effect": "Allow", **statement}]}}},
+    )
+
+    assert _flagged(fn) == []
+
+
+def test_sensitive_wildcard_services_env_is_case_insensitive(make_fn):
+    fn = make_fn(
+        [_role("agent", "bedrock.amazonaws.com")],
+        inline={"agent": {"p": {"Statement": [{"Effect": "Allow", "Action": "iam:*", "Resource": "*"}]}}},
+        SENSITIVE_WILDCARD_SERVICES="IAM, S3",
+    )
+
+    assert _flagged(fn) == ["agent"]
