@@ -76,6 +76,20 @@ def test_exemption_is_on_every_statement_that_should_have_it(commercial, data_lo
             assert has_exemption is (statement["Sid"] not in NO_EXEMPTION), statement["Sid"]
 
 
+def test_ec2_attribute_keys_use_string_operators(commercial, govcloud, hop_locked, data_locked):
+    # ec2:Attribute/<Name> keys are String-typed. IAM Access Analyzer flags any
+    # other operator type on them (TYPE_MISMATCH) and the deny may never fire.
+    for rendered in (commercial, govcloud, hop_locked, data_locked):
+        for doc in [*rendered.scps.values(), rendered.boundary]:
+            for statement in doc["Statement"]:
+                for operator, keyed in statement.get("Condition", {}).items():
+                    for key in keyed:
+                        if key.startswith("ec2:Attribute/"):
+                            assert operator.startswith("String") or operator == "Null", (
+                                f"{statement['Sid']}: {operator} on {key}"
+                            )
+
+
 # --- organization and identity ---------------------------------------------
 
 

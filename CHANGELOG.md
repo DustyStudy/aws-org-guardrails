@@ -47,6 +47,12 @@ what a policy denies. Details are in `RELEASE_CHECKLIST.md`.
 
 ### Fixed (release review, 2026-11-30)
 
+- `RequireImdsHopLimitOneOnModify` (opt-in `require_imds_hop_limit_one`)
+  used `NumericNotEquals` on the String-typed key
+  `ec2:Attribute/HttpPutResponseHopLimit`, which Access Analyzer reports as
+  `TYPE_MISMATCH`; it now uses `StringNotEquals`, so raising the hop limit
+  on a running instance is denied as documented.
+
 - CI: `tflint --recursive` now loads the repo-root `.tflint.hcl`, so the
   AWS ruleset applies to every module (it applied to none before).
 - `scripts/validate_policies.py` also validates a render with every

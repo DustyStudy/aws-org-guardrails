@@ -460,16 +460,21 @@ locals {
         NumericNotEquals = { "ec2:MetadataHttpPutResponseHopLimit" = "1" }
       })
     },
+    # A second conditional: the two Conditions use different operators, and
+    # the branches of one conditional must convert to a single element type.
+    ] : [], var.require_imds_hop_limit_one ? [
     {
       # DenyImdsDowngrade allows metadata changes that keep IMDSv2, which
       # could raise the hop limit. With this opt-in every change must also
-      # pass HttpPutResponseHopLimit=1.
+      # pass HttpPutResponseHopLimit=1. ec2:Attribute/<Name> keys are
+      # String-typed, unlike ec2:MetadataHttpPutResponseHopLimit above;
+      # StringNotEquals is also true when the key is missing.
       Sid      = "RequireImdsHopLimitOneOnModify"
       Effect   = "Deny"
       Action   = ["ec2:ModifyInstanceMetadataOptions"]
       Resource = "*"
       Condition = merge(local.exempt, {
-        NumericNotEquals = { "ec2:Attribute/HttpPutResponseHopLimit" = "1" }
+        StringNotEquals = { "ec2:Attribute/HttpPutResponseHopLimit" = "1" }
       })
     },
     ] : [], var.deny_athena_results_bucket_outside_org ? [

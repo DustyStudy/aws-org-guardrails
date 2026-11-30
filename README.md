@@ -20,12 +20,11 @@ for Bedrock and SageMaker. The policies use partition-aware ARNs. Live deploymen
   against requests such as "a workload role calls `cloudtrail:StopLogging`"
   and asserts the outcome. Plan-time `terraform test` covers inputs,
   AWS limits and wiring.
-- **Result:** 468 Python tests (policy behavior, the evaluator's own
+- **Result:** 469 Python tests (policy behavior, the evaluator's own
   semantics, the AI/ML Lambdas and the validation script) and 99 `terraform test`
-  runs across all eleven modules. IAM Access Analyzer reported 0 findings on
-  the default rendered policies in both the commercial and GovCloud
-  partitions; the opt-in statements added since v0.3.0 have not been through
-  it yet ([latest results](#latest-test-results)). [Deployed to a real organization and probed with 62 live
+  runs across all eleven modules. IAM Access Analyzer reports no blocking
+  findings on the default and all-options renders in the commercial
+  partition (GovCloud last checked on the default render before v0.3.0) ([latest results](#latest-test-results)). [Deployed to a real organization and probed with 62 live
   probes over two runs](docs/PROOF.md), all matching, after the first run
   exposed two defects the static checks missed. The module tests run against the
   oldest and newest supported Terraform on every push. Mutation checks confirm
@@ -195,13 +194,13 @@ Release candidate for v0.4.0, run on 2026-11-30 on branch
 | `terraform fmt`, `terraform validate` (14 roots on 1.16.4; the 7 `>= 1.5.0` modules also on 1.5.7) | pass |
 | `terraform test` on Terraform 1.9.8 and 1.16.4 (mocked providers) | 99 of 99 on each |
 | `ruff check`, `ruff format --check` | pass |
-| `pytest` (boto3 mocked) | 468 passed |
+| `pytest` (boto3 mocked) | 469 passed |
 | Checkov, Trivy, Gitleaks, zizmor, CodeQL, TFLint (AWS ruleset on every module) | pass in CI on the pull request |
-| IAM Access Analyzer `ValidatePolicy` | not run: needs AWS credentials |
-| Live probes of the statements added since v0.3.0 | not run: needs a sandbox organization |
+| IAM Access Analyzer `ValidatePolicy`, default and all-options renders plus the standalone AI/ML SCPs | 0 blocking findings in `aws` (2026-11-30); GovCloud not run |
+| Live probes of the statements added since v0.3.0 | deferred: they are opt-in and off by default |
 
-Every check above except the last two uses mocks or offline rendering; no
-AWS API was called.
+Every check except Access Analyzer uses mocks or offline rendering. Access
+Analyzer ran read-only and created nothing.
 
 ## AI and ML guardrails
 
