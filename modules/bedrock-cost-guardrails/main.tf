@@ -6,8 +6,9 @@ data "aws_caller_identity" "current" {}
 # allow them) - without a customer-managed key, alerts would silently never
 # arrive.
 resource "aws_kms_key" "topic" {
-  description         = "Encrypts the ${var.name_prefix} Bedrock cost-alerts SNS topic (customer-managed so Budgets and Cost Anomaly Detection can publish to it)."
-  enable_key_rotation = true
+  description             = "Encrypts the ${var.name_prefix} Bedrock cost-alerts SNS topic (customer-managed so Budgets and Cost Anomaly Detection can publish to it)."
+  enable_key_rotation     = true
+  deletion_window_in_days = 30
 
   policy = jsonencode({
     Version = "2012-10-17"

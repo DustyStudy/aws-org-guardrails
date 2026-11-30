@@ -39,7 +39,7 @@ module "sagemaker_notebook_exposure_config_rule" {
 }
 ```
 
-Requires the `hashicorp/archive` provider in addition to `hashicorp/aws`.
+Requires `hashicorp/aws` 6.x (`>= 6.0, < 7.0`) and the `hashicorp/archive` provider.
 Works the same in GovCloud.
 
 ## Inputs

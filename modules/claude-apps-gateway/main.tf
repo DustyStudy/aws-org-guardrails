@@ -23,8 +23,9 @@ data "aws_elb_service_account" "main" {}
 # gateway's CloudWatch log group.
 # ---------------------------------------------------------------------
 resource "aws_kms_key" "gateway" {
-  description         = "Encrypts the ${var.name_prefix} gateway's secrets, ECR repository, and log group."
-  enable_key_rotation = true
+  description             = "Encrypts the ${var.name_prefix} gateway's secrets, ECR repository, and log group."
+  enable_key_rotation     = true
+  deletion_window_in_days = 30
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -551,6 +552,16 @@ resource "aws_s3_bucket_policy" "alb_logs" {
         Resource  = "${aws_s3_bucket.alb_logs.arn}/AWSLogs/${data.aws_caller_identity.current.account_id}/*"
         Condition = {
           StringEquals = { "s3:x-amz-acl" = "bucket-owner-full-control" }
+        }
+      },
+      {
+        Sid       = "DenyInsecureTransport"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:*"
+        Resource  = [aws_s3_bucket.alb_logs.arn, "${aws_s3_bucket.alb_logs.arn}/*"]
+        Condition = {
+          Bool = { "aws:SecureTransport" = "false" }
         }
       },
     ]

@@ -21,8 +21,9 @@ resource "aws_sns_topic_subscription" "email" {
 }
 
 resource "aws_kms_key" "log_encryption" {
-  description         = "Encrypts the ${var.name_prefix} AI agent IAM auditor Lambda's log group, DLQ, environment variables and SNS topic."
-  enable_key_rotation = true
+  description             = "Encrypts the ${var.name_prefix} AI agent IAM auditor Lambda's log group, DLQ, environment variables and SNS topic."
+  enable_key_rotation     = true
+  deletion_window_in_days = 30
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -93,13 +94,10 @@ resource "aws_iam_role_policy" "lambda_exec" {
     Version = "2012-10-17"
     Statement = [
       {
-        Effect = "Allow"
-        Action = [
-          "logs:CreateLogGroup",
-          "logs:CreateLogStream",
-          "logs:PutLogEvents",
-        ]
-        Resource = "arn:${data.aws_partition.current.partition}:logs:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:*"
+        # The log group is created below, so the function only writes to it.
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = "${aws_cloudwatch_log_group.audit.arn}:*"
       },
       {
         # checkov:skip=CKV_AWS_355: ListRoles has no resource-level
@@ -204,10 +202,13 @@ resource "aws_lambda_function" "audit" {
       CHECK_BEDROCK_AGENT_ACTION_GROUPS = tostring(var.check_bedrock_agent_action_groups)
     }
   }
+
+  # Created first, so Lambda never auto-creates an unencrypted log group.
+  depends_on = [aws_cloudwatch_log_group.audit]
 }
 
 resource "aws_cloudwatch_log_group" "audit" {
-  name              = "/aws/lambda/${aws_lambda_function.audit.function_name}"
+  name              = "/aws/lambda/${var.name_prefix}-audit-ai-agent-iam"
   retention_in_days = 365
   kms_key_id        = aws_kms_key.log_encryption.arn
 }

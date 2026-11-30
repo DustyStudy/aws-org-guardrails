@@ -28,7 +28,7 @@ module "bedrock_logging_enforcement" {
 }
 ```
 
-Requires the `hashicorp/archive` provider in addition to `hashicorp/aws`.
+Requires `hashicorp/aws` 6.x (`>= 6.0, < 7.0`) and the `hashicorp/archive` provider.
 Works the same in GovCloud — check Bedrock's availability in your target
 GovCloud region first.
 
@@ -55,8 +55,9 @@ GovCloud region first.
 
 ## Notes
 
-- The S3 destination bucket uses SSE-KMS with the module's rotating CMK.
-  Its key policy lets `bedrock.amazonaws.com` call `kms:GenerateDataKey`
+- The S3 destination bucket uses SSE-KMS with the module's rotating CMK
+  and denies any request that is not over TLS.
+  The key policy lets `bedrock.amazonaws.com` call `kms:GenerateDataKey`
   for this account's Bedrock resources only, as the
   [Bedrock docs](https://docs.aws.amazon.com/bedrock/latest/userguide/model-invocation-logging.html#setup-s3-destination)
   describe.
