@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-29
+
 ### Upgrade notes (release review, 2026-11-30)
 
 These changes can make an existing configuration fail to plan or change
@@ -486,6 +488,8 @@ what a policy denies. Details are in `RELEASE_CHECKLIST.md`.
 - CI: fmt, validate, TFLint, terraform test on Terraform 1.9 and 1.16,
   ruff, pytest, Checkov, Trivy and Gitleaks.
 
+[Unreleased]: https://github.com/DustyStudy/aws-org-guardrails/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/DustyStudy/aws-org-guardrails/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/DustyStudy/aws-org-guardrails/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/DustyStudy/aws-org-guardrails/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/DustyStudy/aws-org-guardrails/compare/v0.1.1...v0.2.0
