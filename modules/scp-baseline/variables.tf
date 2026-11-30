@@ -16,9 +16,23 @@ variable "target_ids" {
 }
 
 variable "enabled_bundles" {
-  description = "SCP bundles to create and attach. Leave null for all of them."
+  description = "SCP bundles to create and attach. Leave null for all of them. An empty set, an unknown name or a bundle that is turned off (region-restriction with enable_region_restriction = false) fails the plan."
   type        = set(string)
   default     = null
+
+  # Checked here, not on the policy resource: with no valid bundle that
+  # resource has no instances, so a precondition on it never runs and the
+  # plan succeeds with zero SCPs.
+  validation {
+    condition     = var.enabled_bundles == null ? true : length(var.enabled_bundles) > 0
+    error_message = "enabled_bundles cannot be empty, which would create no SCPs. Leave it null for every bundle."
+  }
+
+  # try(): the message is evaluated even when enabled_bundles is null.
+  validation {
+    condition     = var.enabled_bundles == null ? true : length(setsubtract(var.enabled_bundles, keys(local.available))) == 0
+    error_message = "enabled_bundles names a bundle that does not exist or is turned off: ${join(", ", try(setsubtract(var.enabled_bundles, keys(local.available)), []))}. Available: ${join(", ", keys(local.available))}."
+  }
 }
 
 variable "max_scps_per_target" {

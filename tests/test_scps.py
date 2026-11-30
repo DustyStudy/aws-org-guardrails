@@ -4,6 +4,9 @@ Each test states a request a real principal would make and the outcome the
 guardrails promise, then evaluates it against the JSON Terraform rendered.
 """
 
+import json
+from pathlib import Path
+
 import pytest
 
 from guardrails_tools.iam_eval import Decision, Request, glob_match, scp_decision
@@ -161,6 +164,32 @@ def test_listed_smtp_user_and_roles_keep_ses(ses_locked):
     role = req("ses:SendEmail", WORKLOAD, **{"aws:PrincipalType": "AssumedRole"})
     assert decide(ses_locked, smtp) is Decision.ALLOW
     assert decide(ses_locked, role) is Decision.ALLOW
+
+
+FEDERATED = f"arn:aws:sts::{ACCOUNT}:federated-user/"
+
+
+@pytest.mark.parametrize("name", ["wordpress-uploads", "ses-smtp-billing"])
+def test_federation_token_from_an_iam_user_key_cannot_use_ses(ses_locked, name):
+    # sts:GetFederationToken with a leaked user key gives a FederatedUser
+    # session. The exemption lists user ARNs, so an exempt user's federated
+    # session is denied too.
+    request = req("ses:SendRawEmail", FEDERATED + name, **{"aws:PrincipalType": "FederatedUser"})
+    assert decide(ses_locked, request) is Decision.EXPLICIT_DENY
+
+
+@pytest.mark.parametrize(
+    ("principal", "principal_type", "expected"),
+    [
+        (IAM_USER, "User", Decision.EXPLICIT_DENY),
+        (FEDERATED + "wordpress-uploads", "FederatedUser", Decision.EXPLICIT_DENY),
+        (f"arn:aws:sts::{ACCOUNT}:assumed-role/app-deployer/session", "AssumedRole", Decision.ALLOW),
+    ],
+)
+def test_standalone_bedrock_deny_covers_iam_users_and_their_federated_sessions(principal, principal_type, expected):
+    path = Path(__file__).parents[1] / "policies/ai-ml-guardrails/deny-bedrock-long-term-credentials.json"
+    request = req("bedrock:InvokeModel", principal, **{"aws:PrincipalType": principal_type})
+    assert scp_decision([json.loads(path.read_text())], request) is expected
 
 
 def test_ses_deny_leaves_other_services_to_iam_users(ses_locked):

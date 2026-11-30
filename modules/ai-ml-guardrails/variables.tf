@@ -7,6 +7,18 @@ variable "name_prefix" {
 variable "target_ids" {
   type        = list(string)
   description = "OU IDs, account IDs, and/or the org root ID to attach every enabled policy to."
+
+  validation {
+    condition     = length(var.target_ids) > 0
+    error_message = "target_ids must name at least one root, OU or account."
+  }
+
+  validation {
+    condition = alltrue([
+      for id in var.target_ids : can(regex("^(r-[0-9a-z]{4,32}|ou-[0-9a-z]{4,32}-[0-9a-z]{8,32}|[0-9]{12})$", id))
+    ])
+    error_message = "Each target must be a root (r-...), OU (ou-...-...) or 12-digit account ID."
+  }
 }
 
 variable "enable_deny_disable_bedrock_logging_and_guardrails" {
@@ -24,7 +36,11 @@ variable "bedrock_logging_admin_role_arns" {
     bedrock-logging-enforcement Lambda role
     (arn:*:iam::*:role/bedrock-logging-enforcement-bedrock-logging-role with
     the default name_prefix) and whatever sets logging up. Empty (default)
-    adds no deny. Wildcards allowed.
+    adds no deny. Wildcards allowed, but not a name made only of wildcards.
+    Give the roles a name under a prefix that account admins cannot change
+    (the scp-baseline core bundle protects security-* by default): an
+    unprotected role listed here can be re-trusted by an account admin, who
+    then inherits the exemption.
   EOT
   default     = []
 
@@ -32,14 +48,23 @@ variable "bedrock_logging_admin_role_arns" {
     condition     = alltrue([for arn in var.bedrock_logging_admin_role_arns : can(regex("^arn:[^:]+:iam::[^:]+:role/", arn))])
     error_message = "Each entry must be an IAM role ARN pattern (arn:<partition>:iam::<account>:role/<name>)."
   }
+
+  validation {
+    # A name made only of wildcards (role/*, role/?*, role/*/*) would exempt
+    # every role and turn the deny into a no-op.
+    condition     = alltrue([for arn in var.bedrock_logging_admin_role_arns : !can(regex(":role/[*?/]+$", arn))])
+    error_message = "Each entry must name specific roles, such as arn:*:iam::*:role/security-bedrock-logging-*. A name made only of wildcards exempts every role."
+  }
 }
 
 variable "enable_restrict_bedrock_foundation_models" {
   type        = bool
   description = <<-EOT
-    Restrict bedrock:InvokeModel/InvokeModelWithResponseStream to an
-    allow-listed set of foundation models. Off by default - review
-    allowed_bedrock_model_patterns before enabling, or every model
+    Restrict bedrock:InvokeModel* (InvokeModel, InvokeModelWithResponseStream,
+    the bidirectional stream, and Converse/ConverseStream, which authorize
+    as InvokeModel*) to an allow-listed set of foundation models. Batch
+    inference (CreateModelInvocationJob) is not restricted. Off by default -
+    review allowed_bedrock_model_patterns before enabling, or every model
     invocation in the account will be denied.
   EOT
   default     = false
@@ -54,8 +79,9 @@ variable "allowed_bedrock_model_patterns" {
 variable "enable_deny_bedrock_long_term_credentials" {
   type        = bool
   description = <<-EOT
-    Deny Bedrock model discovery, model access and invocation to IAM users,
-    so a leaked access key or Bedrock API key can't be used for LLMjacking.
+    Deny Bedrock model discovery, model access and invocation to IAM users
+    and to the sts:GetFederationToken sessions their keys can mint, so a
+    leaked access key or Bedrock API key can't be used for LLMjacking.
     Off by default - first confirm in CloudTrail that no workload calls
     Bedrock as an IAM user (userIdentity.type = "IAMUser"), or list the
     ones that must keep working in bedrock_iam_user_exempt_principal_arns.
@@ -65,12 +91,19 @@ variable "enable_deny_bedrock_long_term_credentials" {
 
 variable "bedrock_iam_user_exempt_principal_arns" {
   type        = list(string)
-  description = "IAM user ARN patterns still allowed to call Bedrock when enable_deny_bedrock_long_term_credentials is true (e.g. a legacy integration being migrated to a role). Wildcards allowed; keep it short and dated."
+  description = "IAM user ARN patterns still allowed to call Bedrock when enable_deny_bedrock_long_term_credentials is true (e.g. a legacy integration being migrated to a role). Wildcards allowed, but not a name made only of wildcards; keep it short and dated. The exemption covers the user's own keys only: sessions an exempt user mints with sts:GetFederationToken (arn:<partition>:sts::<account>:federated-user/<name>) stay denied."
   default     = []
 
   validation {
     condition     = alltrue([for arn in var.bedrock_iam_user_exempt_principal_arns : can(regex("^arn:[^:]+:iam::[^:]+:user/", arn))])
     error_message = "Each exemption must be an IAM user ARN pattern (arn:<partition>:iam::<account>:user/<name>)."
+  }
+
+  validation {
+    # A name made only of wildcards (user/*, user/?*, user/*/*) would exempt
+    # every IAM user and turn the deny into a no-op.
+    condition     = alltrue([for arn in var.bedrock_iam_user_exempt_principal_arns : !can(regex(":user/[*?/]+$", arn))])
+    error_message = "Each exemption must name specific IAM users, such as arn:aws:iam::*:user/legacy-bedrock-*. A name made only of wildcards exempts every IAM user."
   }
 }
 

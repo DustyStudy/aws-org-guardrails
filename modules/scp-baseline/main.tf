@@ -61,11 +61,6 @@ resource "aws_organizations_policy" "this" {
 
   lifecycle {
     precondition {
-      condition     = length(setsubtract(local.enabled, keys(local.available))) == 0
-      error_message = "enabled_bundles names a bundle that does not exist or is turned off: ${join(", ", setsubtract(local.enabled, keys(local.available)))}. Available: ${join(", ", keys(local.available))}."
-    }
-
-    precondition {
       condition     = length(local.bundles) + var.other_scps_per_target <= var.max_scps_per_target
       error_message = "Attaching ${length(local.bundles)} bundles to targets that already hold ${var.other_scps_per_target} SCPs exceeds max_scps_per_target (${var.max_scps_per_target}). Disable a bundle, attach some at a parent OU, or set max_scps_per_target to 10 (AWS's current quota)."
     }

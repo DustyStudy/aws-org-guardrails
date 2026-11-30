@@ -200,8 +200,9 @@ variable "deny_tagged_kms_keys_off_org_network" {
 
 variable "deny_ses_to_iam_users" {
   description = <<-EOT
-    Deny every Amazon SES action to IAM users, so a leaked access key cannot
-    send mail, verify a sender or be turned into an SES SMTP password. Off by
+    Deny every Amazon SES action to IAM users and to the sessions their keys
+    mint with sts:GetFederationToken, so a leaked access key cannot send
+    mail, verify a sender or be turned into an SES SMTP password. Off by
     default: SES SMTP credentials are IAM users, so first list the senders
     that must keep working in ses_iam_user_exempt_principal_arns.
   EOT
@@ -210,7 +211,7 @@ variable "deny_ses_to_iam_users" {
 }
 
 variable "ses_iam_user_exempt_principal_arns" {
-  description = "IAM user ARN patterns still allowed to use SES when deny_ses_to_iam_users is true (SES SMTP users). Wildcards allowed; keep it short."
+  description = "IAM user ARN patterns still allowed to use SES when deny_ses_to_iam_users is true (SES SMTP users). Wildcards allowed; keep it short. Covers the user's own keys only: sessions an exempt user mints with sts:GetFederationToken (arn:<partition>:sts::<account>:federated-user/<name>) stay denied."
   type        = list(string)
   default     = []
   nullable    = false
@@ -323,6 +324,13 @@ variable "delegated_role_path" {
   validation {
     condition     = startswith(var.delegated_role_path, "/") && endswith(var.delegated_role_path, "/") && var.delegated_role_path != "/"
     error_message = "delegated_role_path must start and end with a slash and cannot be \"/\" (that would include every role)."
+  }
+
+  # "/*/" renders role/*/*, which puts every pathed role in the delegated
+  # set, including aws-reserved/sso.amazonaws.com/*.
+  validation {
+    condition     = !can(regex("[*?]", var.delegated_role_path))
+    error_message = "delegated_role_path cannot contain the wildcards * or ?: a pattern such as \"/*/\" would include every pathed role, the Identity Center roles among them."
   }
 }
 

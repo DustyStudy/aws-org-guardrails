@@ -27,8 +27,15 @@ module "ai_ml_guardrails" {
 
 `enable_deny_bedrock_long_term_credentials` is also off by default. Before
 turning it on, check CloudTrail for Bedrock calls whose
-`userIdentity.type` is `IAMUser`; any such caller is denied once it's on,
-unless listed in `bedrock_iam_user_exempt_principal_arns`.
+`userIdentity.type` is `IAMUser` or `FederatedUser`; any such caller is
+denied once it's on, unless listed in
+`bedrock_iam_user_exempt_principal_arns`. The deny matches
+`aws:PrincipalType` `User` and `FederatedUser`, so a leaked user key can't
+get around it with `sts:GetFederationToken`. Roles and Identity Center or
+SAML sessions (`AssumedRole`) are not matched. The exemption list holds
+IAM user ARNs, so sessions an exempt user mints with `GetFederationToken`
+(`arn:<partition>:sts::<account>:federated-user/<name>`) stay denied. An
+exemption whose name is only wildcards (`user/*`) is rejected.
 
 `bedrock_logging_admin_role_arns` is empty by default, which leaves
 Bedrock invocation logging reconfigurable by anyone with IAM permission.
@@ -41,6 +48,14 @@ is denied:
     "arn:*:iam::*:role/bedrock-logging-enforcement-bedrock-logging-role",
   ]
 ```
+
+A role name made only of wildcards (`role/*`) is rejected, because it
+would exempt every role. This module does not protect the listed roles
+themselves: an account admin who can change an exempt role's trust policy
+can assume it and reconfigure logging. Give those roles a name under a
+prefix that only your exempt principals may change (the `scp-baseline`
+core bundle protects `security-*` by default; set the Lambda module's
+`name_prefix` to match) and list that name here.
 
 `enable_deny_sagemaker_default_bucket_outside_org` is off by default.
 Before turning it on, check S3 data events for buckets named
@@ -56,4 +71,12 @@ denied, because Bedrock checks them with `aws:RequestedRegion` set to
 
 `enable_restrict_bedrock_foundation_models` is off by default — turn it
 on only after populating `allowed_bedrock_model_patterns`, or you'll
-block all Bedrock usage in the account.
+block all Bedrock usage in the account. It restricts `bedrock:InvokeModel*`
+(InvokeModel, InvokeModelWithResponseStream, the bidirectional stream, and
+Converse/ConverseStream, which authorize as `InvokeModel*`).
+
+Known gap: batch inference (`bedrock:CreateModelInvocationJob`) is not
+covered by the model allow-list. The resources Bedrock authorizes that
+call against could not be verified offline, and a `NotResource` deny that
+gets them wrong would block batch jobs on approved models. Restrict batch
+inference through IAM or a separate SCP if you need to.

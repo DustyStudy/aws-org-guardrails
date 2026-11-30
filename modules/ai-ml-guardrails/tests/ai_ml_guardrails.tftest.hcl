@@ -48,6 +48,26 @@ run "every_policy_attaches_to_every_target" {
   }
 }
 
+run "requires_a_target" {
+  command = plan
+
+  variables {
+    target_ids = []
+  }
+
+  expect_failures = [var.target_ids]
+}
+
+run "rejects_malformed_target_ids" {
+  command = plan
+
+  variables {
+    target_ids = ["prod-ou"]
+  }
+
+  expect_failures = [var.target_ids]
+}
+
 run "logging_and_guardrail_deletion_are_denied" {
   command = plan
 
@@ -101,6 +121,16 @@ run "logging_admin_must_be_a_role" {
 
   variables {
     bedrock_logging_admin_role_arns = ["arn:aws:iam::*:user/someone"]
+  }
+
+  expect_failures = [var.bedrock_logging_admin_role_arns]
+}
+
+run "logging_admin_cannot_be_every_role" {
+  command = plan
+
+  variables {
+    bedrock_logging_admin_role_arns = ["arn:*:iam::*:role/*"]
   }
 
   expect_failures = [var.bedrock_logging_admin_role_arns]
@@ -172,6 +202,11 @@ run "model_allow_list_keeps_inference_profiles" {
   }
 
   assert {
+    condition     = jsondecode(aws_organizations_policy.this["restrict-bedrock-foundation-models"].content).Statement[0].Action == "bedrock:InvokeModel*"
+    error_message = "The allow-list must cover every InvokeModel* action, including the bidirectional stream, not only InvokeModel and InvokeModelWithResponseStream."
+  }
+
+  assert {
     condition     = length(aws_organizations_policy_attachment.this) == 8
     error_message = "4 enabled policies x 2 targets must give 8 attachments."
   }
@@ -186,9 +221,9 @@ run "bedrock_denied_to_iam_users_only" {
 
   assert {
     condition = jsondecode(aws_organizations_policy.this["deny-bedrock-long-term-credentials"].content).Statement[0].Condition == {
-      StringEquals = { "aws:PrincipalType" = "User" }
+      StringEquals = { "aws:PrincipalType" = ["User", "FederatedUser"] }
     }
-    error_message = "With no exemptions, the deny must key only on aws:PrincipalType = User, so roles and federated sessions are untouched."
+    error_message = "With no exemptions, the deny must key only on aws:PrincipalType User and FederatedUser (an IAM user's sts:GetFederationToken session), so roles and Identity Center or SAML sessions (AssumedRole) are untouched."
   }
 
   assert {
@@ -227,6 +262,17 @@ run "bedrock_exemption_must_be_an_iam_user" {
   variables {
     enable_deny_bedrock_long_term_credentials = true
     bedrock_iam_user_exempt_principal_arns    = ["arn:aws:iam::*:role/anything"]
+  }
+
+  expect_failures = [var.bedrock_iam_user_exempt_principal_arns]
+}
+
+run "bedrock_exemption_cannot_be_every_iam_user" {
+  command = plan
+
+  variables {
+    enable_deny_bedrock_long_term_credentials = true
+    bedrock_iam_user_exempt_principal_arns    = ["arn:*:iam::*:user/*"]
   }
 
   expect_failures = [var.bedrock_iam_user_exempt_principal_arns]

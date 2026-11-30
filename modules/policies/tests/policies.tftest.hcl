@@ -207,10 +207,10 @@ run "ses_statement_keys_on_iam_users" {
     condition = one([
       for s in jsondecode(output.scp_policies["core"]).Statement : s.Condition if s.Sid == "DenySesToIamUsers"
       ]) == {
-      StringEquals = { "aws:PrincipalType" = "User" }
+      StringEquals = { "aws:PrincipalType" = ["User", "FederatedUser"] }
       ArnNotLike   = { "aws:PrincipalArn" = ["arn:aws:iam::*:user/ses-smtp-*"] }
     }
-    error_message = "The SES deny must apply to IAM users only, minus the listed SMTP users."
+    error_message = "The SES deny must apply to IAM users and their sts:GetFederationToken sessions only, minus the listed SMTP users."
   }
 }
 
@@ -396,6 +396,16 @@ run "rejects_root_delegated_path" {
 
   variables {
     delegated_role_path = "/"
+  }
+
+  expect_failures = [var.delegated_role_path]
+}
+
+run "rejects_wildcard_delegated_path" {
+  command = plan
+
+  variables {
+    delegated_role_path = "/*/"
   }
 
   expect_failures = [var.delegated_role_path]

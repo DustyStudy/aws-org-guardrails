@@ -4,10 +4,7 @@
     {
       "Sid": "DenyDisallowedFoundationModels",
       "Effect": "Deny",
-      "Action": [
-        "bedrock:InvokeModel",
-        "bedrock:InvokeModelWithResponseStream"
-      ],
+      "Action": "bedrock:InvokeModel*",
       "NotResource": [
         "arn:*:bedrock:*::foundation-model/REPLACE_WITH_ALLOWED_MODEL_PATTERN_1",
         "arn:*:bedrock:*::foundation-model/REPLACE_WITH_ALLOWED_MODEL_PATTERN_2",

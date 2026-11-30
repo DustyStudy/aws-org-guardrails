@@ -57,8 +57,10 @@ instances. Use the standalone JSON, or deploy and attach it via
   [CVE-2026-95985](https://aws.amazon.com/security/security-bulletins/2026-117-aws/),
   OpenCode [GHSA-632h-h47v-g4x4](https://securitylabs.datadoghq.com/articles/opencode-upgrade-remote-code-execution/))
   are one more way those keys leave a laptop. The deny keys on
-  `aws:PrincipalType = User`, which only IAM users carry: roles, Identity
-  Center sessions and federated users are untouched. **Off by default**:
+  `aws:PrincipalType` `User` and `FederatedUser`: IAM users, and the
+  sessions an IAM user key mints with `sts:GetFederationToken` (including
+  those of an exempt user). Roles and Identity Center sessions are
+  untouched. **Off by default**:
   check CloudTrail for Bedrock events with `userIdentity.type = IAMUser`
   first, and carve out any legacy integration with
   `bedrock_iam_user_exempt_principal_arns` while it moves to a role.
@@ -136,6 +138,9 @@ module "ai_ml_guardrails" {
   so inference-profile ARNs are permitted and the model allow-list still
   applies. Custom and provisioned models are *not* exempted; add their
   ARNs to the `NotResource` list if you use them.
+- The allow-list denies `bedrock:InvokeModel*`, which covers `InvokeModel`,
+  the response and bidirectional streams, and `Converse`/`ConverseStream`.
+  Batch inference (`CreateModelInvocationJob`) is not covered.
 - Bedrock foundation models are versioned and updated by AWS regularly -
   review `AllowedBedrockModelPatterns` periodically so a new model your
   teams need isn't silently blocked.
