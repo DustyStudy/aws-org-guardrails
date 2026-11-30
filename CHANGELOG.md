@@ -6,6 +6,57 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Upgrade notes (release review, 2026-11-30)
+
+These changes can make an existing configuration fail to plan or change
+what a policy denies. Details are in `RELEASE_CHECKLIST.md`.
+
+- `ai-agent-iam-auditor`, `bedrock-logging-enforcement`,
+  `claude-apps-gateway` and both `sagemaker-notebook-exposure` modules now
+  require `hashicorp/aws >= 6.0, < 7.0`. They already used an attribute
+  that exists only in 6.x, so they did not work on 5.x.
+  `bedrock-cost-guardrails` is capped at `< 7.0`.
+- `scp-baseline` fails the plan when `enabled_bundles` is empty or names
+  only bundles that do not exist or are turned off. Before, it planned zero
+  SCPs without error.
+- `ai-ml-guardrails` requires at least one valid `target_ids` entry.
+- `delegated_role_path` rejects `*` and `?`; `ai-ml-guardrails` rejects
+  exempt ARNs whose role or user name is only wildcards.
+- `DenyBedrockToIamUsers` and `DenySesToIamUsers` (both opt-in) now also
+  match `aws:PrincipalType = FederatedUser`, the sessions an IAM user key
+  mints with `sts:GetFederationToken`. That was a way around both. Exempt
+  users' federated sessions are denied too.
+- `DenyDisallowedFoundationModels` (opt-in model allow-list) denies
+  `bedrock:InvokeModel*`, so the bidirectional stream is covered. Batch
+  inference (`CreateModelInvocationJob`) is still not covered.
+- KMS keys in the workload modules set `deletion_window_in_days = 30`
+  explicitly (the AWS default): a one-time in-place diff.
+- The Bedrock log bucket and the gateway's ALB log bucket deny requests
+  without TLS.
+- The four Lambda roles can write only to their own log group and can no
+  longer create log groups.
+- `ai-agent-iam-auditor`: an SDK error in Bedrock Agents discovery or an
+  IAM read is reported as a coverage gap instead of aborting the run before
+  the alert; a failed SNS publish now fails the invocation; summaries over
+  256 KB are truncated with a note; service-wide wildcards on type-wide
+  ARNs (`arn:aws:s3:::*`, `key/*`) or with `NotResource` are flagged, and
+  `sensitive_wildcard_services` is case-insensitive.
+
+### Fixed (release review, 2026-11-30)
+
+- CI: `tflint --recursive` now loads the repo-root `.tflint.hcl`, so the
+  AWS ruleset applies to every module (it applied to none before).
+- `scripts/validate_policies.py` also validates a render with every
+  opt-in statement on; before, Access Analyzer never saw them.
+- `requirements-validate.txt` is hash-locked (`pip install
+  --require-hashes`).
+- `guardrails_tools.iam_eval`: ARN condition operators match each ARN
+  component separately, as IAM does.
+- `examples/commercial` builds ARNs from the partition.
+- Two tests that could not fail now can (SageMaker pending-tag gate,
+  auditor managed-policy evaluation), and the six workload modules have
+  `terraform test` suites.
+
 ### Security
 
 - Opt-in `security-services/DenySessionManagerPreferencesChanges`

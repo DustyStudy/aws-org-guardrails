@@ -20,10 +20,12 @@ for Bedrock and SageMaker. The policies use partition-aware ARNs. Live deploymen
   against requests such as "a workload role calls `cloudtrail:StopLogging`"
   and asserts the outcome. Plan-time `terraform test` covers inputs,
   AWS limits and wiring.
-- **Result:** 172 Python tests (policy behavior, the evaluator's own
-  semantics and the AI/ML Lambdas) and 54 `terraform test` runs. IAM Access Analyzer reports 0
-  findings on every rendered policy in both the commercial and GovCloud
-  partitions. [Deployed to a real organization and probed with 62 live
+- **Result:** 438 Python tests (policy behavior, the evaluator's own
+  semantics, the AI/ML Lambdas and the validation script) and 96 `terraform test`
+  runs across all eleven modules. IAM Access Analyzer reported 0 findings on
+  the default rendered policies in both the commercial and GovCloud
+  partitions; the opt-in statements added since v0.3.0 have not been through
+  it yet ([latest results](#latest-test-results)). [Deployed to a real organization and probed with 62 live
   probes over two runs](docs/PROOF.md), all matching, after the first run
   exposed two defects the static checks missed. The module tests run against the
   oldest and newest supported Terraform on every push. Mutation checks confirm
@@ -148,8 +150,8 @@ pytest
 cd modules/scp-baseline && terraform init -backend=false && terraform test
 
 # Optional: ask IAM Access Analyzer to validate the rendered policies
-pip install -r requirements-validate.txt
-python scripts/validate_policies.py
+pip install --require-hashes -r requirements-validate.txt
+python scripts/validate_policies.py   # default render and every opt-in statement
 ```
 
 The behavior tests run on a small evaluator in
@@ -171,12 +173,35 @@ Trivy and Gitleaks.
   is validated with Access Analyzer but not deployed. Access Analyzer and the
   live probes are not part of CI yet, because they need AWS credentials.
 - SCPs do not restrict service-linked roles or the management account.
+- The permissions boundary does not limit `sts:AssumeRole`. A bounded
+  principal can assume a same-account role that is not bounded if that
+  role's trust policy allows the account (CDK bootstrap roles do, for
+  example). Scope such trust policies to named principals.
 - The evaluator models one policy layer. It does not model the SCP
   inheritance chain, resource policies or session policies.
 - Resource control policies (RCPs) and declarative policies are not covered
   yet. See [docs/DESIGN.md](docs/DESIGN.md) for the roadmap and the reasoning
   behind each design choice, and [docs/CONTROLS.md](docs/CONTROLS.md) for the
   NIST SP 800-53 Rev5 mapping.
+
+## Latest test results
+
+Release candidate for v0.4.0, run on 2026-11-30 on branch
+`claude/project-thread-jarxef`. Full evidence, findings and open items:
+[RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
+
+| Check | Result |
+|---|---|
+| `terraform fmt`, `terraform validate` (14 roots on 1.16.4; the 7 `>= 1.5.0` modules also on 1.5.7) | pass |
+| `terraform test` on Terraform 1.9.8 and 1.16.4 (mocked providers) | 96 of 96 on each |
+| `ruff check`, `ruff format --check` | pass |
+| `pytest` (boto3 mocked) | 438 passed |
+| Checkov, Trivy, Gitleaks, zizmor, CodeQL, TFLint | run in CI on the pull request |
+| IAM Access Analyzer `ValidatePolicy` | not run: needs AWS credentials |
+| Live probes of the statements added since v0.3.0 | not run: needs a sandbox organization |
+
+Every check above except the last two uses mocks or offline rendering; no
+AWS API was called.
 
 ## AI and ML guardrails
 
