@@ -17,7 +17,9 @@ invocation — so this is a two-phase flow, both handled by the same
 Lambda:
 
 1. **`notebook_create_or_update`** rule — matches
-   `CreateNotebookInstance`/`UpdateNotebookInstance` CloudTrail events. If
+   successful `CreateNotebookInstance`/`UpdateNotebookInstance`
+   CloudTrail events (calls with an `errorCode`, such as a quota or SCP
+   denial, are ignored because no notebook was created or changed). If
    the notebook is non-compliant, the Lambda tags it
    `sagemaker-remediation-pending=true` and stops it if running.
 2. **`notebook_state_change`** rule — matches SageMaker's own **native**
@@ -56,12 +58,36 @@ target GovCloud region first.
 | `auto_restart` | Restart the notebook after remediation | `false` |
 | `code_signing_config_arn` | ARN of an existing code-signing config (optional) | `null` |
 
+## Failure alerts
+
+Two CloudWatch alarms notify this module's SNS topic:
+
+- `lambda_errors` fires on any failed attempt (the Lambda's `Errors`
+  metric), including an alert that failed to send after a successful fix.
+  In that case the async retry finds everything compliant and succeeds,
+  so nothing reaches the dead-letter queue.
+- `dlq_not_empty` fires when the KMS-encrypted dead-letter queue holds a
+  message: a run that failed all of Lambda's async retries. It also covers
+  invocations that never ran (for example throttled ones), which `Errors`
+  does not count.
+
+Because the topic is encrypted with the module's KMS key, the key policy
+lets `cloudwatch.amazonaws.com` use it (this account only), and the topic
+policy lets only these two alarms publish as CloudWatch, as
+[AWS describes for encrypted topics](https://repost.aws/knowledge-center/cloudwatch-configure-alarm-sns).
+After fixing the cause, inspect and purge the DLQ so its alarm resets.
+
+Both alarms publish to the same topic, so if the topic itself is broken
+(deleted, its key disabled, or its policy changed) neither can deliver.
+Check the alarm state in the CloudWatch console if alerts go quiet.
+
 ## Outputs
 
 | Name | Description |
 |---|---|
 | `lambda_function_arn` | ARN of the remediation Lambda |
 | `sns_topic_arn` | ARN of the SNS notification topic |
+| `dead_letter_queue_arn` | ARN of the Lambda's dead-letter queue (alarmed: see Failure alerts) |
 
 ## Testing it
 

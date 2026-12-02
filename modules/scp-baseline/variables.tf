@@ -50,6 +50,22 @@ variable "max_scps_per_target" {
   }
 }
 
+variable "max_scp_characters" {
+  description = <<-EOT
+    Largest SCP bundle, in characters, the plan accepts. The default is the
+    current AWS limit (10,240). In GovCloud or any partition that still has
+    the old 5,120-character limit, set 5120 so an oversized bundle fails at
+    plan time instead of at apply.
+  EOT
+  type        = number
+  default     = 10240
+
+  validation {
+    condition     = var.max_scp_characters >= 1 && var.max_scp_characters <= 10240 && floor(var.max_scp_characters) == var.max_scp_characters
+    error_message = "max_scp_characters must be a whole number from 1 to 10240 (the AWS SCP size limit)."
+  }
+}
+
 variable "other_scps_per_target" {
   description = <<-EOT
     SCPs already attached directly to each target outside this module

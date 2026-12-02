@@ -28,6 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import boto3
+from botocore.config import Config
 
 from guardrails_tools.render import render
 
@@ -82,7 +83,17 @@ def main() -> int:
     parser.add_argument("--region", default=None, help="region for the Access Analyzer endpoint")
     args = parser.parse_args()
 
-    client = boto3.client("accessanalyzer", region_name=args.region)
+    # Without a matching region the profile's default would be used and a
+    # GovCloud render could be validated against a commercial endpoint.
+    prefix = {"aws-us-gov": "us-gov-", "aws-cn": "cn-"}.get(args.partition)
+    if prefix and not (args.region or "").startswith(prefix):
+        parser.error(f"--partition {args.partition} needs a --region starting with {prefix}")
+    if not prefix and (args.region or "").startswith(("us-gov-", "cn-")):
+        parser.error(f"--region {args.region} is not in --partition {args.partition}")
+
+    # botocore's endpoint data lists a FIPS variant for Access Analyzer in both GovCloud regions.
+    config = Config(use_fips_endpoint=True) if args.partition == "aws-us-gov" else None
+    client = boto3.client("accessanalyzer", region_name=args.region, config=config)
 
     failures = 0
     for label, extra_vars in [("defaults", None), ("all options", all_options(args.partition))]:

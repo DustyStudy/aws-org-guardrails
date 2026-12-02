@@ -100,8 +100,8 @@ SENSITIVE_UNSCOPED_ACTIONS = [
     if s.strip()
 ]
 # A resource part that names a type and nothing else ("runtime/*",
-# "secret:*") covers every resource of that type.
-TYPE_WIDE_RESOURCE = re.compile("[A-Za-z0-9_-]+[/:][*]")
+# "secret:*", or "*/*" for any type) covers every resource of that type.
+TYPE_WIDE_RESOURCE = re.compile("([A-Za-z0-9_-]+|[*])[/:][*]")
 CHECK_BEDROCK_AGENT_ACTION_GROUPS = os.environ.get("CHECK_BEDROCK_AGENT_ACTION_GROUPS", "true").lower() == "true"
 ADMIN_POLICY_ARN_SUFFIX = "/AdministratorAccess"
 # A failed read, API error or not: botocore raises BotoCoreError when, say,

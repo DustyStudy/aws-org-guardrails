@@ -69,6 +69,31 @@ locals {
       }
     },
     {
+      # The path checks below let a role or user that an unbounded pipeline
+      # put under the delegated path be changed. Without this, a bounded
+      # principal could grant it AdministratorAccess and rewrite its trust.
+      # PassRole and the user credential actions (CreateAccessKey,
+      # CreateLoginProfile, ...) have no iam:PermissionsBoundary key, so only
+      # bounded principals may live under the delegated path.
+      Sid    = "DenyPolicyChangesOnUnboundedPrincipals"
+      Effect = "Deny"
+      Action = [
+        "iam:AttachRolePolicy",
+        "iam:AttachUserPolicy",
+        "iam:DeleteRolePolicy",
+        "iam:DeleteUserPolicy",
+        "iam:DetachRolePolicy",
+        "iam:DetachUserPolicy",
+        "iam:PutRolePolicy",
+        "iam:PutUserPolicy",
+        "iam:UpdateAssumeRolePolicy",
+      ]
+      Resource = "*"
+      Condition = {
+        StringNotEquals = { "iam:PermissionsBoundary" = local.boundary_condition_arn }
+      }
+    },
+    {
       Sid    = "DenyBoundaryRemoval"
       Effect = "Deny"
       Action = [
@@ -184,9 +209,17 @@ locals {
       Resource = "*"
     },
     {
-      Sid      = "DenyOrganizationAndAccountSettings"
-      Effect   = "Deny"
-      Action   = ["organizations:*", "account:*"]
+      Sid    = "DenyOrganizationAndAccountSettings"
+      Effect = "Deny"
+      Action = [
+        "account:*",
+        "iam:CreateAccountAlias",
+        "iam:DeleteAccountAlias",
+        "iam:DeleteAccountPasswordPolicy",
+        "iam:SetSecurityTokenServicePreferences",
+        "iam:UpdateAccountPasswordPolicy",
+        "organizations:*",
+      ]
       Resource = "*"
     },
   ]

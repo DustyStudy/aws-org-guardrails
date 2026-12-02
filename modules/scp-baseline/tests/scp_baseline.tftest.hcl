@@ -95,6 +95,83 @@ run "refuses_to_exceed_five_scps_per_target" {
   expect_failures = [aws_organizations_policy.this]
 }
 
+run "refuses_a_bundle_over_the_scp_size_limit" {
+  command = plan
+
+  variables {
+    # Below the default core bundle (about 2,000 characters).
+    max_scp_characters = 1000
+  }
+
+  expect_failures = [aws_organizations_policy.this]
+}
+
+run "rejects_scp_size_limit_above_the_aws_quota" {
+  command = plan
+
+  variables {
+    max_scp_characters = 10241
+  }
+
+  expect_failures = [var.max_scp_characters]
+}
+
+run "govcloud_every_data_option_can_exceed_the_old_size_limit" {
+  command = plan
+
+  override_data {
+    target = data.aws_partition.current
+    values = {
+      partition = "aws-us-gov"
+    }
+  }
+
+  variables {
+    # Three exempt roles and every data-and-compute option render about
+    # 5,200 characters in GovCloud, so the old 5,120 limit must fail here.
+    max_scp_characters    = 5120
+    allowed_regions       = ["us-gov-west-1", "us-gov-east-1"]
+    exempt_principal_arns = ["arn:aws-us-gov:iam::*:role/security-a", "arn:aws-us-gov:iam::*:role/security-b", "arn:aws-us-gov:iam::*:role/security-c"]
+
+    require_imds_hop_limit_one                = true
+    deny_athena_results_bucket_outside_org    = true
+    deny_emr_log_bucket_outside_org           = true
+    deny_tagged_kms_keys_off_org_network      = true
+    deny_instance_protection_changes          = true
+    instance_protection_exempt_principal_arns = ["arn:aws-us-gov:iam::*:role/security-platform-deploy"]
+  }
+
+  expect_failures = [aws_organizations_policy.this]
+}
+
+run "govcloud_every_data_option_fits_the_current_size_limit" {
+  command = plan
+
+  override_data {
+    target = data.aws_partition.current
+    values = {
+      partition = "aws-us-gov"
+    }
+  }
+
+  variables {
+    allowed_regions       = ["us-gov-west-1", "us-gov-east-1"]
+    exempt_principal_arns = ["arn:aws-us-gov:iam::*:role/security-a", "arn:aws-us-gov:iam::*:role/security-b", "arn:aws-us-gov:iam::*:role/security-c"]
+
+    require_imds_hop_limit_one                = true
+    deny_athena_results_bucket_outside_org    = true
+    deny_emr_log_bucket_outside_org           = true
+    deny_tagged_kms_keys_off_org_network      = true
+    deny_instance_protection_changes          = true
+    instance_protection_exempt_principal_arns = ["arn:aws-us-gov:iam::*:role/security-platform-deploy"]
+  }
+
+  assert {
+    condition     = length(aws_organizations_policy.this) == 4
+    error_message = "Every bundle should plan within the default 10,240 characters."
+  }
+}
+
 run "higher_quota_allows_more_scps_per_target" {
   command = plan
 

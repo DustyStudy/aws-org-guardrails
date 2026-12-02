@@ -18,6 +18,7 @@ Env vars:
   LOG_EMBEDDING          - "true"/"false" - log embedding inputs (default "false")
 """
 
+import contextlib
 import json
 import logging
 import os
@@ -48,7 +49,10 @@ def _notify(subject, message):
     try:
         sns.publish(TopicArn=SNS_TOPIC_ARN, Subject=subject[:100], Message=message)
     except ClientError:
+        # The alert is this function's only output: fail the invocation so
+        # Lambda's retries and dead-letter queue see it.
         logger.exception("Failed to publish SNS notification")
+        raise
 
 
 def _desired_logging_config():
@@ -105,7 +109,7 @@ def lambda_handler(event, context):
 
     if not S3_BUCKET_NAME and not (CLOUDWATCH_LOG_GROUP and CLOUDWATCH_ROLE_ARN):
         logger.error("Neither S3_BUCKET_NAME nor a complete CloudWatch destination is configured - nothing to enforce")
-        return {"statusCode": 500, "body": "no logging destination configured"}
+        raise RuntimeError("no logging destination configured")
 
     desired = _desired_logging_config()
     current = _get_current_config()
@@ -120,12 +124,14 @@ def lambda_handler(event, context):
         bedrock.put_model_invocation_logging_configuration(loggingConfig=desired)
     except ClientError:
         logger.exception("Failed to enable Bedrock model invocation logging")
-        _notify(
-            subject="FAILED to re-enable Bedrock invocation logging",
-            message="Attempted to set logging config but the call failed. "
-            f"Current config was: {json.dumps(current, default=str)}",
-        )
-        return {"statusCode": 500, "body": "failed to enable logging"}
+        # A failed alert is already logged; the put error is the one to surface.
+        with contextlib.suppress(ClientError):
+            _notify(
+                subject="FAILED to re-enable Bedrock invocation logging",
+                message="Attempted to set logging config but the call failed. "
+                f"Current config was: {json.dumps(current, default=str)}",
+            )
+        raise
 
     _notify(
         subject="Re-enabled Bedrock model invocation logging",

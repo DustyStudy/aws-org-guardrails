@@ -265,3 +265,16 @@ def test_not_ip_address_matches_cidrs_and_denies_a_missing_source_ip(source_ip, 
 def test_ip_operators_reject_variables_and_bad_cidrs(cidr):
     with pytest.raises(UnsupportedPolicyFeature):
         scp_decision([_off_network_deny([cidr])], Request("s3:GetObject", "*", {"aws:SourceIp": "203.0.113.7"}))
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{"NotAction": "s3:Delete*"}, {"NotResource": "arn:aws:s3:::other/*"}],
+)
+def test_statement_with_both_of_a_pair_is_rejected(extra):
+    # IAM rejects it; even a non-matching action must not slip past the check.
+    statement = {"Effect": "Allow", "Action": "ec2:Run*", "Resource": "arn:aws:s3:::b/*", **extra}
+    request = Request(action="s3:GetObject", resource="arn:aws:s3:::b/k")
+
+    with pytest.raises(UnsupportedPolicyFeature, match="both"):
+        evaluate([{"Statement": [statement]}], request)

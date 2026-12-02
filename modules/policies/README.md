@@ -31,8 +31,33 @@ output to evaluate the policies.
 | `protected_role_name_prefixes` | `["OrganizationAccountAccessRole", "security-"]` | Roles only exempt principals may change. A prefix made only of wildcards is rejected. |
 | `boundary_policy_name` | `"workload-permissions-boundary"` | Boundary policy name the boundary refers to itself by. |
 | `boundary_policy_path` | `"/"` | Boundary policy path. |
-| `delegated_role_path` | `"/workload/"` | Path where bounded principals may manage and pass roles, and change users and customer managed policies. A literal path: `/` and the wildcards `*` and `?` are rejected. |
+| `delegated_role_path` | `"/workload/"` | Path where bounded principals may manage and pass roles, and change users and customer managed policies. A literal path: `/` and the wildcards `*` and `?` are rejected. Only principals that carry this boundary may live under it (see below). |
 | `service_linked_role_services` | ECS, EKS, ELB, RDS, Auto Scaling and others | Services whose service-linked roles bounded principals may create. |
+
+## Permissions boundary
+
+The boundary allows everything except the paths to privilege escalation.
+Among other things, a bounded principal cannot:
+
+- create a role or user, or set a boundary, unless it is this boundary;
+- remove or edit this boundary;
+- change, pass or delete roles and users outside `delegated_role_path`;
+- attach, detach, put or delete policies on, or change the trust policy
+  of, a role or user that does not carry this boundary, even under
+  `delegated_role_path`;
+- change groups, identity providers, customer managed policies outside
+  `delegated_role_path`, AWS Organizations, AWS Account settings, the IAM
+  account password policy, the account alias or the STS global endpoint
+  token version.
+
+Only principals that carry this boundary may live under
+`delegated_role_path`. `iam:PassRole` and the user credential actions
+(`CreateAccessKey`, `CreateLoginProfile`, `CreateServiceSpecificCredential`
+and the rest) have no `iam:PermissionsBoundary` condition key, so the
+boundary checks them by path only. A pipeline without this boundary that
+creates a role or user under the delegated path hands bounded principals a
+principal they can pass to a service or mint credentials for. Create
+unbounded principals on another path.
 
 ## Outputs
 

@@ -379,6 +379,8 @@ def test_a_summary_over_the_sns_size_limit_is_truncated_with_a_note(make_fn, cap
         # sts:AssumeRole resources are IAM role ARNs.
         {"Action": "sts:*", "Resource": "arn:aws:iam::*:role/*"},
         {"Action": "kms:*", "Resource": "arn:aws:kms:*:*:key/*"},
+        # A wildcard type covers every key and alias.
+        {"Action": "kms:*", "Resource": "arn:aws:kms:us-east-1:123456789012:*/*"},
         {
             "Action": "IAM:*",
             "Resource": ["arn:aws:logs:us-east-1:123456789012:log-group:mine", "arn:aws:iam::*:role/*"],
@@ -404,6 +406,8 @@ def test_service_wildcard_on_every_resource_of_the_service_is_flagged(make_fn, s
         # Only sts actions are matched against IAM ARNs.
         {"Action": ["s3:*", "iam:GetRole"], "Resource": ["arn:aws:s3:::agent-data/*", "arn:aws:iam::*:role/*"]},
         {"Action": "kms:*", "Resource": "arn:aws:kms:us-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"},
+        # A partly wildcarded type is not every resource.
+        {"Action": "kms:*", "Resource": "arn:aws:kms:us-east-1:123456789012:ali*/*"},
         # A wide ARN from another service doesn't make iam:* unscoped.
         {
             "Action": ["iam:*", "logs:*"],

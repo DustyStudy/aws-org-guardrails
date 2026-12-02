@@ -50,10 +50,14 @@ variable "bedrock_logging_admin_role_arns" {
   }
 
   validation {
-    # A name made only of wildcards (role/*, role/?*, role/*/*) would exempt
-    # every role and turn the deny into a no-op.
-    condition     = alltrue([for arn in var.bedrock_logging_admin_role_arns : !can(regex(":role/[*?/]+$", arn))])
-    error_message = "Each entry must name specific roles, such as arn:*:iam::*:role/security-bedrock-logging-*. A name made only of wildcards exempts every role."
+    # A name that starts with a wildcard (role/*, role/*-*, role/?*) would
+    # exempt nearly every role and turn the deny into a no-op. Only the part
+    # after role/ is checked: partition and account are often "*".
+    condition = alltrue([
+      for arn in var.bedrock_logging_admin_role_arns :
+      !can(regex(":role/.*[*?]", arn)) || can(regex(":role/[^*?/]{3}", arn))
+    ])
+    error_message = "Each entry must name specific roles: an exact name (role/ci), or a pattern whose role name (or path) starts with at least 3 characters that are not wildcards, such as arn:*:iam::*:role/security-bedrock-logging-*."
   }
 }
 
@@ -100,10 +104,14 @@ variable "bedrock_iam_user_exempt_principal_arns" {
   }
 
   validation {
-    # A name made only of wildcards (user/*, user/?*, user/*/*) would exempt
-    # every IAM user and turn the deny into a no-op.
-    condition     = alltrue([for arn in var.bedrock_iam_user_exempt_principal_arns : !can(regex(":user/[*?/]+$", arn))])
-    error_message = "Each exemption must name specific IAM users, such as arn:aws:iam::*:user/legacy-bedrock-*. A name made only of wildcards exempts every IAM user."
+    # A name that starts with a wildcard (user/*, user/*-*, user/?*) would
+    # exempt nearly every IAM user and turn the deny into a no-op. Only the
+    # part after user/ is checked: partition and account are often "*".
+    condition = alltrue([
+      for arn in var.bedrock_iam_user_exempt_principal_arns :
+      !can(regex(":user/.*[*?]", arn)) || can(regex(":user/[^*?/]{3}", arn))
+    ])
+    error_message = "Each exemption must name specific IAM users: an exact name (user/bi), or a pattern whose user name (or path) starts with at least 3 characters that are not wildcards, such as arn:*:iam::*:user/legacy-bedrock-*."
   }
 }
 

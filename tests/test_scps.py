@@ -290,6 +290,11 @@ def test_pipeline_can_maintain_protected_roles(commercial):
         "securityhub:DisableSecurityHubV2",
         "access-analyzer:CreateArchiveRule",
         "access-analyzer:ApplyArchiveRule",
+        # Findings cut off at the source or threat lists emptied.
+        "securityhub:DisableImportFindingsForProduct",
+        "guardduty:DeleteThreatIntelSet",
+        "guardduty:UpdateThreatIntelSet",
+        "guardduty:UpdateMemberDetectors",
     ],
 )
 def test_workloads_cannot_blind_security_tooling(commercial, action):
@@ -712,6 +717,16 @@ def test_govcloud_render_allows_only_govcloud_regions(govcloud):
     principal = f"arn:aws-us-gov:iam::{ACCOUNT}:role/app-deployer"
     assert decide(govcloud, req("ec2:RunInstances", principal, region="us-gov-west-1")) is Decision.ALLOW
     assert decide(govcloud, req("ec2:RunInstances", principal, region="us-east-1")) is Decision.EXPLICIT_DENY
+
+
+def test_china_render_allows_only_china_regions():
+    # render() must pick cn-* regions itself; the module rejects others for aws-cn.
+    from guardrails_tools.render import render
+
+    china = render(partition="aws-cn")
+    principal = f"arn:aws-cn:iam::{ACCOUNT}:role/app-deployer"
+    assert decide(china, req("ec2:RunInstances", principal, region="cn-north-1")) is Decision.ALLOW
+    assert decide(china, req("ec2:RunInstances", principal, region="us-east-1")) is Decision.EXPLICIT_DENY
 
 
 VENDOR_ROLE = f"arn:aws:iam::{ACCOUNT}:role/vendor-fireworks-evals"

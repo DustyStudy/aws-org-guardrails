@@ -35,7 +35,9 @@ get around it with `sts:GetFederationToken`. Roles and Identity Center or
 SAML sessions (`AssumedRole`) are not matched. The exemption list holds
 IAM user ARNs, so sessions an exempt user mints with `GetFederationToken`
 (`arn:<partition>:sts::<account>:federated-user/<name>`) stay denied. An
-exemption whose name is only wildcards (`user/*`) is rejected.
+exact user name with no `*` or `?` (`user/bi`) is accepted; a pattern
+whose user name (or path) does not start with at least three non-wildcard
+characters (`user/*`, `user/*-*`) is rejected.
 
 `bedrock_logging_admin_role_arns` is empty by default, which leaves
 Bedrock invocation logging reconfigurable by anyone with IAM permission.
@@ -49,8 +51,10 @@ is denied:
   ]
 ```
 
-A role name made only of wildcards (`role/*`) is rejected, because it
-would exempt every role. This module does not protect the listed roles
+An exact role name with no `*` or `?` (`role/ci`) is accepted; a pattern
+whose role name (or path) does not start with at least three non-wildcard
+characters (`role/*`, `role/*-*`) is rejected, because it would exempt
+nearly every role. This module does not protect the listed roles
 themselves: an account admin who can change an exempt role's trust policy
 can assume it and reconfigure logging. Give those roles a name under a
 prefix that only your exempt principals may change (the `scp-baseline`
@@ -80,3 +84,20 @@ covered by the model allow-list. The resources Bedrock authorizes that
 call against could not be verified offline, and a `NotResource` deny that
 gets them wrong would block batch jobs on approved models. Restrict batch
 inference through IAM or a separate SCP if you need to.
+
+## SCPs per target
+
+Each policy this module enables is its own SCP, attached directly to every
+target in `target_ids`: three by default, seven with every option on. AWS
+allows 10 SCPs attached directly to one target (5 before May 2026), and
+FullAWSAccess usually takes one. This module does not check that limit; an
+attachment over it fails at apply.
+
+With `scp-baseline` on the same targets (up to four bundles), every
+option on both sides is 7 + 4 + FullAWSAccess = 12, over the limit. Keep
+the total at or under 10: turn off policies you do not need, attach one
+module at a parent OU instead, or set `scp-baseline`'s
+`other_scps_per_target` to FullAWSAccess plus this module's enabled
+policies (for example 4 with the defaults) so its plan refuses to go over
+`max_scps_per_target`. Neither module can see the other's attachments, so
+that count is kept by hand.

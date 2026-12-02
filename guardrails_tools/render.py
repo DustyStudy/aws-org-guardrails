@@ -42,9 +42,10 @@ def render(
     extra_vars: dict[str, Any] | None = None,
 ) -> RenderedPolicies:
     tf = terraform_binary()
-    regions = allowed_regions or (
-        ["us-gov-west-1", "us-gov-east-1"] if partition == "aws-us-gov" else ["us-east-1", "us-west-2"]
-    )
+    regions = allowed_regions or {
+        "aws-us-gov": ["us-gov-west-1", "us-gov-east-1"],
+        "aws-cn": ["cn-north-1", "cn-northwest-1"],
+    }.get(partition, ["us-east-1", "us-west-2"])
     tf_vars = [f"-var=partition={partition}", f"-var=allowed_regions={json.dumps(regions)}"]
     tf_vars += [f"-var={name}={json.dumps(value)}" for name, value in (extra_vars or {}).items()]
 

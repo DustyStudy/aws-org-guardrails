@@ -135,9 +135,9 @@ def test_cloudwatch_destination_is_included(make_fn):
 def test_no_destination_refuses_to_act(make_fn):
     fn = make_fn(current=None, S3_BUCKET_NAME="")
 
-    response = fn.lambda_handler({}, None)
+    with pytest.raises(RuntimeError, match="no logging destination"):
+        fn.lambda_handler({}, None)
 
-    assert response["statusCode"] == 500
     fn.bedrock.put_model_invocation_logging_configuration.assert_not_called()
 
 
@@ -147,10 +147,32 @@ def test_failed_re_enable_is_reported(make_fn):
         {"Error": {"Code": "AccessDenied"}}, "PutModelInvocationLoggingConfiguration"
     )
 
-    response = fn.lambda_handler({}, None)
+    with pytest.raises(ClientError) as raised:
+        fn.lambda_handler({}, None)
 
-    assert response["statusCode"] == 500
+    assert raised.value.response["Error"]["Code"] == "AccessDenied"
     assert "FAILED" in fn.sns.publish.call_args.kwargs["Subject"]
+
+
+def test_failed_re_enable_still_raises_the_put_error_when_the_alert_fails(make_fn):
+    fn = make_fn(current=None)
+    fn.bedrock.put_model_invocation_logging_configuration.side_effect = ClientError(
+        {"Error": {"Code": "AccessDenied"}}, "PutModelInvocationLoggingConfiguration"
+    )
+    fn.sns.publish.side_effect = ClientError({"Error": {"Code": "AuthorizationError"}}, "Publish")
+
+    with pytest.raises(ClientError) as raised:
+        fn.lambda_handler({}, None)
+
+    assert raised.value.operation_name == "PutModelInvocationLoggingConfiguration"
+
+
+def test_failed_alert_after_a_successful_re_enable_fails_the_invocation(make_fn):
+    fn = make_fn(current=None)
+    fn.sns.publish.side_effect = ClientError({"Error": {"Code": "AuthorizationError"}}, "Publish")
+
+    with pytest.raises(ClientError):
+        fn.lambda_handler({}, None)
 
 
 def test_unexpected_read_error_propagates(make_fn):

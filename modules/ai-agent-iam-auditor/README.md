@@ -75,7 +75,8 @@ clean bill of health when it is complete.
 
 If publishing to SNS fails, the invocation fails, so the error shows up in
 Lambda errors, retries and the dead-letter queue instead of a silent
-success. A summary that would exceed SNS's 256 KB limit is truncated with a
+success. A message in the dead-letter queue raises the `dlq_not_empty`
+alarm (see Failure alerts). A summary that would exceed SNS's 256 KB limit is truncated with a
 note; every flagged role is also logged to the function's CloudWatch log
 group.
 
@@ -113,12 +114,36 @@ Works the same in GovCloud.
 | `check_bedrock_agent_action_groups` | Also audit Bedrock Agent action-group Lambda roles | `true` |
 | `code_signing_config_arn` | ARN of an existing code-signing config (optional) | `null` |
 
+## Failure alerts
+
+Two CloudWatch alarms notify this module's SNS topic:
+
+- `lambda_errors` fires on any failed attempt (the Lambda's `Errors`
+  metric), including an alert that failed to send after a successful fix.
+  In that case the async retry finds everything compliant and succeeds,
+  so nothing reaches the dead-letter queue.
+- `dlq_not_empty` fires when the KMS-encrypted dead-letter queue holds a
+  message: a run that failed all of Lambda's async retries. It also covers
+  invocations that never ran (for example throttled ones), which `Errors`
+  does not count.
+
+Because the topic is encrypted with the module's KMS key, the key policy
+lets `cloudwatch.amazonaws.com` use it (this account only), and the topic
+policy lets only these two alarms publish as CloudWatch, as
+[AWS describes for encrypted topics](https://repost.aws/knowledge-center/cloudwatch-configure-alarm-sns).
+After fixing the cause, inspect and purge the DLQ so its alarm resets.
+
+Both alarms publish to the same topic, so if the topic itself is broken
+(deleted, its key disabled, or its policy changed) neither can deliver.
+Check the alarm state in the CloudWatch console if alerts go quiet.
+
 ## Outputs
 
 | Name | Description |
 |---|---|
 | `lambda_function_arn` | ARN of the auditor Lambda |
 | `sns_topic_arn` | ARN of the SNS notification topic |
+| `dead_letter_queue_arn` | ARN of the Lambda's dead-letter queue (alarmed: see Failure alerts) |
 
 ## Notes
 

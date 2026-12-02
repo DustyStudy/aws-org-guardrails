@@ -81,6 +81,13 @@ variable "allowed_regions" {
     ])
     error_message = "GovCloud (aws-us-gov) accepts only us-gov-* regions, and us-gov-* regions need partition aws-us-gov."
   }
+
+  validation {
+    condition = alltrue([
+      for r in var.allowed_regions : (var.partition == "aws-cn") == startswith(r, "cn-")
+    ])
+    error_message = "China (aws-cn) accepts only cn-* regions, and cn-* regions need partition aws-cn."
+  }
 }
 
 variable "enable_region_restriction" {

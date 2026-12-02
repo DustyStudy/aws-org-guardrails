@@ -1,4 +1,114 @@
-# Release checklist: v0.4.0
+# Release checklist
+
+## v0.5.0
+
+Release branch: `release/v0.5.0`, cut from `main` at `1026165` (one commit
+after the `v0.4.0` tag, `b545ca9`). Code release candidate: `47229af`; the
+commit after it changes only the README, CHANGELOG and this file. Scope:
+the two open Dependabot PRs (#56 pip, #62 GitHub Actions), and every bug and
+vulnerability found by the baseline run and the three reviews below.
+
+Release criteria, supported environments and status values are the same as
+for v0.4.0 (below), plus Windows as a development environment: the owner
+develops there and the README's install command must work on it.
+
+### Decisions
+
+- **Version 0.5.0, not 0.4.1.** B9 and B10 make the permissions boundary
+  deny more by default: a bounded pipeline that changes policies on an
+  unbounded role under the delegated path, or sets the account password
+  policy, stops working. Pre-1.0, a minor bump signals that, as for v0.4.0.
+- **Dependabot PRs merged into the release branch** rather than separately:
+  green, SHA- and hash-pinned, and the B1 fix touches the same lock. Merging
+  the release PR closes both.
+- **B4/B16: two alarms per Lambda module.** `Errors` catches any failed
+  attempt, including a lost alert after a successful fix (the retry then
+  succeeds and never reaches the DLQ); the DLQ alarm also catches throttled
+  invocations that never ran, which `Errors` does not count. About USD 0.20
+  a month per module, paid by whoever deploys it. Both publish to the
+  module's own topic, so a broken topic silences both (documented).
+- **B9 extended to `iam:UpdateAssumeRolePolicy`**: the Service
+  Authorization Reference lists `iam:PermissionsBoundary` for it, which
+  closes the "rewrite the trust policy" step too.
+- **Owner decision, 2026-12-01: live checks deferred** (check 14), as for
+  v0.4.0.
+- **B13 (SCP quota for `ai-ml-guardrails`) is documented, not enforced**:
+  that module cannot see what else is attached to a target.
+- **B14 relaxed after review (B17)**: exact names without wildcards
+  (`role/ci`) stay valid; only patterns must start with 3 literal characters.
+
+### Checks
+
+Final verification ran on `47229af` from a fresh `git clone` and a fresh
+venv installed with `pip install --require-hashes -r requirements-dev.txt`,
+on Windows 11, Python 3.12.10, Terraform 1.16.6.
+
+| # | Check | Expected | Status | Evidence / blocker |
+|---|---|---|---|---|
+| 1 | `pip install --require-hashes -r requirements-dev.txt` on Windows and Linux | installs | PASS (Windows) / CI (Linux) | fresh venv on `47229af`. Before B1 it failed on Windows: `colorama>=0.4 ... must have their versions pinned` |
+| 2 | `terraform fmt -check -recursive` | no diff | PASS | `47229af` |
+| 3 | `terraform validate` on every module, example and the render fixture | 14 of 14 | PASS | `47229af` |
+| 4 | `terraform test` on every module with a suite | all pass | PASS (1.16.6); 1.9.8 in CI | `47229af`: 121 of 121 across 11 modules (baseline 99). 1.9.8 is not installed locally; CI runs it |
+| 5 | `ruff check .`, `ruff format --check .` | clean | PASS | `47229af`, ruff 0.17.6 |
+| 6 | `pytest -q` | all pass | PASS | `47229af`: 507 passed (baseline 469) |
+| 7 | Standalone policy JSON parses and matches the module render | every file | PASS | `json.tool`; `standalone_json_matches_module` tftest |
+| 8 | Dependabot PRs #56 and #62 reviewed | pinned and consistent | PASS | merged into the branch at `235a3e5` |
+| 9 | Independent reviews: (a) policies and Terraform, (b) Lambdas, tooling and CI, (c) the integrated fix diff | no open in-scope finding | PASS | (a)+(b) on `235a3e5`: B2-B15. (c) on `7f24ae2`: B16-B18, fixed in `f5a9708` and `47229af`. Each fix has a regression test shown failing before the fix |
+| 10 | IAM Access Analyzer `ValidatePolicy`, default and all-options renders and the 7 standalone AI/ML SCPs, `aws` | 0 blocking | PASS | 2026-12-01 on `47229af` (fresh clone), us-east-1, read-only SSO role in account 264524063329. 0 findings on every policy except `data-and-compute` [all options]: WARNING `aws:VpceOrgID` (R9) and 2 `REDUNDANT_RESOURCE` suggestions, unchanged from v0.4.0. Standalone files: 0 findings each (run on `7f24ae2`; unchanged since) |
+| 11 | Same, `aws-us-gov` | 0 blocking | BLOCKED | needs GovCloud credentials with `access-analyzer:ValidatePolicy`; run `python scripts/validate_policies.py --partition aws-us-gov --region us-gov-west-1` |
+| 12 | CI green on the release PR (fmt/validate/TFLint, terraform test 1.9.8 and 1.16.4, pytest, Checkov, Trivy, Gitleaks, zizmor, CodeQL) | all green on the head commit | PASS | `0b4fc99` (B19 fix): all 11 checks green, including `terraform test` on 1.9.8 and 1.16.4, TFLint, pytest, Checkov, Trivy, Gitleaks, zizmor and CodeQL. On `15c2553` every check was green except 1.9.8 (B19). The commit after `0b4fc99` changes only this file |
+| 13 | README, CHANGELOG and module READMEs match the release | current | PASS | README counts, boundary and SCP tables, size note, latest results; CHANGELOG `[Unreleased]` upgrade notes; module READMEs for every changed module |
+| 14 | Live checks: new SCP/boundary statements probed in a sandbox OU, and the new alarms delivering to the encrypted topic | as documented | DEFERRED (owner decision 2026-12-01) | not required for v0.5.0. Offline behavior tests and Access Analyzer cover the policy logic; alarm delivery is only checked with mocked providers. `docs/PROOF.md` keeps listing these statements as not live-probed |
+| 15 | Rename `[Unreleased]` to `[0.5.0]`, README `ref` to `v0.5.0`, merge, tag, GitHub release | released | IN PROGRESS | owner approved the release 2026-12-01 (GovCloud check 11 left open). CHANGELOG and `ref` done in the release commit; merge, tag `v0.5.0` on the merge commit and publish once CI is green on it |
+
+### Findings
+
+| ID | Severity | Finding | Decision | Status |
+|---|---|---|---|---|
+| B1 | Low | `requirements-dev.txt` lacks `colorama` (pytest's Windows-only dependency), so `pip install -r requirements-dev.txt` fails on Windows in hash mode; Dependabot's regeneration drops it | Recompile with the documented `uv --universal` command; `tests/test_requirements.py` catches the next drop | FIXED `ef1ffc9` |
+| B2 | Medium | `bedrock-logging-enforcement`: a failed re-enable returned `{"statusCode": 500}`, which Lambda counts as success, and a failed SNS publish was only logged, so logging could stay off with no signal | Raise on failure; `_notify` re-raises | FIXED `d5b2496` |
+| B3 | Low | SageMaker remediation Lambda: same SNS swallow ("recreate this notebook", "failed to remediate") | `_notify` re-raises | FIXED `d5b2496` |
+| B4 | Medium | The four Lambda modules sent failed runs to a DLQ nothing watched; incomplete fix of v0.4.0 F11 | DLQ-depth alarm to the module topic, topic policy and KMS statement for CloudWatch, `dead_letter_queue_arn` output | FIXED `6738711` |
+| B5 | Low | Event-driven SageMaker rule matched failed `Create/UpdateNotebookInstance` calls | Match only events without `errorCode` | FIXED `6738711` |
+| B6 | Low | Auditor missed a wildcard resource type (`kms:*` on `...:*/*`) | Type segment may be `*` | FIXED `d5b2496` |
+| B7 | Low | `iam_eval` evaluated `Action`+`NotAction` (or `Resource`+`NotResource`) on one element; IAM rejects such a statement | Raise | FIXED `d5b2496` |
+| B8 | Low | `validate_policies.py --partition aws-us-gov` without a GovCloud region validated against a commercial endpoint | Require a matching region; FIPS endpoint in GovCloud | FIXED `d5b2496`, `f5a9708` |
+| B9 | Medium | Boundary: a bounded principal could grant AdministratorAccess to an unbounded role under the delegated path, add itself to its trust policy and assume it (not R1) | Deny Attach/Detach/Put/Delete role and user policies and `UpdateAssumeRolePolicy` unless the target carries this boundary; document that only bounded principals belong under the delegated path | FIXED `7f24ae2` |
+| B10 | Low | Boundary left IAM account settings open (password policy, STS preferences, account alias) | Deny | FIXED `7f24ae2` |
+| B11 | Low | `ProtectThreatDetection` missed `securityhub:DisableImportFindingsForProduct`, `guardduty:DeleteThreatIntelSet`, `UpdateThreatIntelSet`, `UpdateMemberDetectors` | Add | FIXED `7f24ae2` |
+| B12 | Low | No plan-time SCP size check; a GovCloud all-options render with three exempt roles is 5,232 characters, contradicting the README | `max_scp_characters` precondition in `scp-baseline`; README corrected | FIXED `7f24ae2` |
+| B13 | Low | `ai-ml-guardrails` per-target SCP count (7 + 4 + FullAWSAccess > 10) | Documented | FIXED `7f24ae2` |
+| B14 | Low | `ai-ml-guardrails` exemptions accepted `role/*-*` (incomplete F6) | Patterns need 3 literal characters | FIXED `7f24ae2` |
+| B15 | Low | Region validation checked only GovCloud | Validate `aws-cn` too | FIXED `7f24ae2` |
+| B16 | Medium | Integrated review: when an alert fails after a successful fix, the retry succeeds and nothing reaches the DLQ, so B2/B3's raise was still silent | Lambda `Errors` alarm per module | FIXED `47229af` |
+| B17 | Low | Integrated review: B14 also rejected exact short names (`role/ci`) | Accept exact names | FIXED `f5a9708` |
+| B19 | Low | CI on the release commit `15c2553`: the B4 tftest `failure_alarms_can_deliver_to_encrypted_topic` failed on Terraform 1.9.8 in all four Lambda modules. 1.9 does not short-circuit `&&`, so `contains(s.Action, ...)` also ran on the key's root statement, whose `Action` is the string `"kms:*"`. Test-only; module code unaffected, and 1.16 passed | `contains(flatten([s.Action]), ...)` accepts a string or a list. Proven by the 1.9.8 CI job on `0b4fc99` (1.9.8 is not installed locally) | FIXED `0b4fc99` |
+| B18 | Low | Integrated review: B15 broke `aws-cn` renders in `guardrails_tools.render` (commercial default regions), and the script had no `aws-cn` region check | Pick `cn-*` regions; check them | FIXED `f5a9708` |
+
+### Residual risks carried forward
+
+R1-R9 and S1-S2 from v0.4.0 (below), unchanged and accepted by the owner
+on 2026-11-30. New for v0.5.0:
+
+| ID | Severity | Residual | Why not fixed here |
+|---|---|---|---|
+| R10 | Low | If a module's SNS topic or its KMS key is broken, neither failure alarm can deliver (both publish to that topic) | A second channel is the deployer's choice; documented in each module README |
+| R11 | Low | The `Errors` alarm fires on every failed attempt, including ones a retry later fixes (noisy, not unsafe) | Intended: a lost alert is worse than a duplicate |
+| R12 | Low | The new topic policy replaces the default one: same-account principals without an IAM grant lose publish/subscribe on these topics | `bedrock-cost-guardrails` already works this way; in the upgrade notes |
+
+### AWS resources created for this run
+
+None. The only AWS calls were `sts:GetCallerIdentity` and Access Analyzer
+`ValidatePolicy`, both read-only, from the owner's read-only SSO role.
+Nothing to clean up.
+
+### Next step
+
+1. Merge, tag `v0.5.0` and publish (check 15; approved 2026-12-01).
+2. After the release: GovCloud Access Analyzer run (check 11) when GovCloud
+   credentials are available.
+
+## v0.4.0 (released 2026-11-29)
 
 Release candidate branch: `claude/project-thread-jarxef` (draft PR against
 `main`). Baseline: `main` at `911e7b4`, 35 commits after `v0.3.0`.
@@ -13,7 +123,7 @@ The release criteria come from the README, `docs/PROOF.md`,
 supported Terraform range in each module's `versions.tf`. There was no
 separate release plan.
 
-## Supported environments
+### Supported environments
 
 - Terraform `>= 1.9` for `policies`, `scp-baseline`, `permission-boundary`,
   `identity-center` and the examples; `>= 1.5.0` for the AI/ML modules.
@@ -23,7 +133,7 @@ separate release plan.
 - Python 3.12 for the tooling and tests (CI); Lambdas run on the runtime
   each module sets.
 
-## Checks
+### Checks
 
 | # | Check | Expected | Status | Evidence / blocker |
 |---|---|---|---|---|
@@ -41,9 +151,9 @@ separate release plan.
 | 12 | Live probes of SCP statements added since v0.3.0, in a sandbox OU | probes match expectations | DEFERRED (owner decision 2026-11-30) | needs a sandbox organization, credentials and approval to attach SCPs (`proof/` has the harness). Not live-probed yet: `DenySessionManagerPreferencesChanges`, `DenyBackupDestruction`, `DenyEmrLogBucketOutsideOrg`, `DenyAthenaResultsBucketOutsideOrg`, `DenyTaggedKmsKeysOffOrgNetwork`, `DenyVendorOffNetwork*`, `RequireImdsHopLimitOne`, `DenyServiceSpecificCredentials`, `iam:PassRole` in `DenyProtectedRoleChanges`, the new audit-logging and threat-detection actions, the boundary's identity-provider and boundary-swap denies, and the `FederatedUser` match from this review. Run 3 covered instance protection |
 | 13 | README, module READMEs, `docs/PROOF-AI-ML.md` and CHANGELOG match the release | numbers and claims current | PASS | README counts, Access Analyzer scope, boundary `sts:AssumeRole` limit, install command and a latest-results section; CHANGELOG upgrade notes |
 | 14 | CHANGELOG `[Unreleased]` becomes `[0.4.0] - <date>`, README usage `ref` becomes `v0.4.0`, compare link added | done in the commit that is tagged | PASS | owner approved the release 2026-11-30; dated 2026-11-29 (owner's local date, as earlier releases are) |
-| 15 | Tag `v0.4.0` and GitHub release published after merge | released | OPEN | owner approved 2026-11-30 (decision card); tagged on the merge commit after CI passes |
+| 15 | Tag `v0.4.0` and GitHub release published after merge | released | PASS | tag `v0.4.0` on merge commit `b545ca9`; GitHub release published 2026-11-30 |
 
-## Findings from the pre-release review
+### Findings from the pre-release review
 
 Review 1 covered the Terraform modules, examples and policy JSON; review 2
 covered the Lambdas, evaluator, scripts, CI and the gateway Dockerfile.
@@ -87,7 +197,7 @@ needs a live check.
 | S1 | Unverified | Budget filter `Service = "Amazon Bedrock"` may miss third-party model spend billed as Marketplace services; Budgets in GovCloud | Needs a live billing check | ACCEPTED for v0.4.0 (owner, 2026-11-30) |
 | S2 | Unverified | SageMaker KMS requirement covers `CreateTrainingJob` only; `UpdateGuardrail` can empty a guardrail; region carve-outs may lack some global services; `bedrock-logging-enforcement` is one Region per account | Needs live checks or product decisions | ACCEPTED for v0.4.0 (owner, 2026-11-30) |
 
-## Decisions
+### Decisions
 
 - **Version 0.4.0.** The changes since v0.3.0 add opt-in statements and
   widen some default-on statements (for example `iam:PassRole` on protected
@@ -111,11 +221,11 @@ needs a live check.
     owner's computer.
   - The merge and the `v0.4.0` tag wait for that result and an explicit go.
 
-## AWS resources created for this run
+### AWS resources created for this run
 
 None. No AWS API call succeeded from this environment.
 
-## Next step
+### Next step
 
 Everything that can be done without the owner is done. To release:
 

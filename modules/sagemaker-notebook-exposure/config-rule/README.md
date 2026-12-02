@@ -52,12 +52,41 @@ Works the same in GovCloud.
 | `maximum_execution_frequency` | How often Config re-evaluates all notebooks | `TwentyFour_Hours` |
 | `code_signing_config_arn` | ARN of an existing code-signing config (optional) | `null` |
 
+## Failure alerts
+
+Two CloudWatch alarms notify this module's SNS topic:
+
+- `lambda_errors` fires on any failed attempt (the Lambda's `Errors`
+  metric), including an alert that failed to send after a successful fix.
+  In that case the async retry finds everything compliant and succeeds,
+  so nothing reaches the dead-letter queue.
+- `dlq_not_empty` fires when the KMS-encrypted dead-letter queue holds a
+  message: a run that failed all of Lambda's async retries. It also covers
+  invocations that never ran (for example throttled ones), which `Errors`
+  does not count.
+
+Because the topic is encrypted with the module's KMS key, the key policy
+lets `cloudwatch.amazonaws.com` use it (this account only), and the topic
+policy lets only these two alarms publish as CloudWatch, as
+[AWS describes for encrypted topics](https://repost.aws/knowledge-center/cloudwatch-configure-alarm-sns).
+After fixing the cause, inspect and purge the DLQ so its alarm resets.
+
+Both alarms publish to the same topic, so if the topic itself is broken
+(deleted, its key disabled, or its policy changed) neither can deliver.
+Check the alarm state in the CloudWatch console if alerts go quiet.
+
+The DLQ only receives failures of async invocations (the notebook
+state-change rule). The SSM Automation path invokes the Lambda
+synchronously, so its failures show as failed Automation executions and
+in the Config rule's remediation status, not in the DLQ.
+
 ## Outputs
 
 | Name | Description |
 |---|---|
 | `lambda_function_arn` | ARN of the remediation Lambda |
 | `sns_topic_arn` | ARN of the SNS notification topic |
+| `dead_letter_queue_arn` | ARN of the Lambda's dead-letter queue (alarmed: see Failure alerts) |
 | `config_rule_name` | Name of the AWS Config rule |
 
 ## Notes
