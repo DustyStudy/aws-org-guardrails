@@ -200,7 +200,7 @@ install on Windows 11. Full evidence, findings and open items:
 | `pytest` (boto3 mocked) | 507 passed |
 | Checkov, Trivy, Gitleaks, zizmor, CodeQL, TFLint (AWS ruleset on every module) | run in CI on the release pull request |
 | IAM Access Analyzer `ValidatePolicy`, default and all-options renders plus the standalone AI/ML SCPs | 0 blocking findings in `aws` (2026-12-01); GovCloud not run (no GovCloud credentials) |
-| Live probes of statements added since v0.3.0, and live delivery of the new failure alarms | not run: needs a sandbox deployment |
+| Live probes of statements added since v0.3.0, and live delivery of the new failure alarms | deferred (owner decision): needs a sandbox deployment |
 
 Every check except Access Analyzer uses mocks or offline rendering. Access
 Analyzer ran read-only and created nothing.

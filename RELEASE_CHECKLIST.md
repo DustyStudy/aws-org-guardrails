@@ -30,6 +30,8 @@ develops there and the README's install command must work on it.
 - **B9 extended to `iam:UpdateAssumeRolePolicy`**: the Service
   Authorization Reference lists `iam:PermissionsBoundary` for it, which
   closes the "rewrite the trust policy" step too.
+- **Owner decision, 2026-12-01: live checks deferred** (check 14), as for
+  v0.4.0.
 - **B13 (SCP quota for `ai-ml-guardrails`) is documented, not enforced**:
   that module cannot see what else is attached to a target.
 - **B14 relaxed after review (B17)**: exact names without wildcards
@@ -56,7 +58,7 @@ on Windows 11, Python 3.12.10, Terraform 1.16.6.
 | 11 | Same, `aws-us-gov` | 0 blocking | BLOCKED | needs GovCloud credentials with `access-analyzer:ValidatePolicy`; run `python scripts/validate_policies.py --partition aws-us-gov --region us-gov-west-1` |
 | 12 | CI green on the release PR (fmt/validate/TFLint, terraform test 1.9.8 and 1.16.4, pytest, Checkov, Trivy, Gitleaks, zizmor, CodeQL) | all green on the head commit | OPEN | runs on the draft PR |
 | 13 | README, CHANGELOG and module READMEs match the release | current | PASS | README counts, boundary and SCP tables, size note, latest results; CHANGELOG `[Unreleased]` upgrade notes; module READMEs for every changed module |
-| 14 | Live checks: new SCP/boundary statements probed in a sandbox OU, and the new alarms delivering to the encrypted topic | as documented | DEFERRED, owner decision needed | needs a sandbox deployment and approval to attach SCPs and create resources (cost). Offline behavior tests and Access Analyzer cover the policy logic; alarm delivery is only checked at plan/apply-with-mocks |
+| 14 | Live checks: new SCP/boundary statements probed in a sandbox OU, and the new alarms delivering to the encrypted topic | as documented | DEFERRED (owner decision 2026-12-01) | not required for v0.5.0. Offline behavior tests and Access Analyzer cover the policy logic; alarm delivery is only checked with mocked providers. `docs/PROOF.md` keeps listing these statements as not live-probed |
 | 15 | Rename `[Unreleased]` to `[0.5.0]`, README `ref` to `v0.5.0`, merge, tag, GitHub release | released | OPEN | needs the owner's approval |
 
 ### Findings
@@ -104,8 +106,7 @@ Nothing to clean up.
 1. Owner reviews the draft PR, the upgrade notes and R10-R12.
 2. GovCloud Access Analyzer run (check 11) if GovCloud credentials are
    available.
-3. Decide on live checks (check 14).
-4. On approval: rename `[Unreleased]` to `[0.5.0] - <date>`, bump the
+3. On approval: rename `[Unreleased]` to `[0.5.0] - <date>`, bump the
    README `ref` to `v0.5.0`, merge, tag and publish (check 15).
 
 ## v0.4.0 (released 2026-11-29)
