@@ -131,7 +131,7 @@ run "failure_alarms_can_deliver_to_encrypted_topic" {
   assert {
     condition = anytrue([
       for s in jsondecode(aws_kms_key.log_encryption.policy).Statement :
-      try(s.Principal.Service, "") == "cloudwatch.amazonaws.com" && contains(s.Action, "kms:Decrypt") && contains(s.Action, "kms:GenerateDataKey*")
+      try(s.Principal.Service, "") == "cloudwatch.amazonaws.com" && contains(flatten([s.Action]), "kms:Decrypt") && contains(flatten([s.Action]), "kms:GenerateDataKey*")
     ])
     error_message = "The topic's KMS key must let CloudWatch alarms encrypt messages for it."
   }
