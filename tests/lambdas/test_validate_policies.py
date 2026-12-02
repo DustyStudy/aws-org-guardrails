@@ -55,6 +55,11 @@ def test_default_and_all_options_renders_are_both_submitted(run, partition, regi
         ["--partition", "aws-us-gov", "--region", "us-east-1"],
         ["--region", "us-gov-west-1"],
         ["--partition", "aws", "--region", "us-gov-east-1"],
+        ["--partition", "aws", "--region", "cn-north-1"],
+        ["--partition", "aws-cn"],
+        ["--partition", "aws-cn", "--region", "us-east-1"],
+        ["--partition", "aws-cn", "--region", "us-gov-west-1"],
+        ["--partition", "aws-us-gov", "--region", "cn-north-1"],
     ],
 )
 def test_partition_and_region_must_agree(run, argv, capsys):

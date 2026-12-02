@@ -85,10 +85,11 @@ def main() -> int:
 
     # Without a matching region the profile's default would be used and a
     # GovCloud render could be validated against a commercial endpoint.
-    if args.partition == "aws-us-gov" and not (args.region or "").startswith("us-gov-"):
-        parser.error("--partition aws-us-gov needs --region us-gov-west-1 or us-gov-east-1")
-    if args.partition == "aws" and (args.region or "").startswith("us-gov-"):
-        parser.error("--region is a GovCloud region but --partition is aws; pass --partition aws-us-gov")
+    prefix = {"aws-us-gov": "us-gov-", "aws-cn": "cn-"}.get(args.partition)
+    if prefix and not (args.region or "").startswith(prefix):
+        parser.error(f"--partition {args.partition} needs a --region starting with {prefix}")
+    if not prefix and (args.region or "").startswith(("us-gov-", "cn-")):
+        parser.error(f"--region {args.region} is not in --partition {args.partition}")
 
     # botocore's endpoint data lists a FIPS variant for Access Analyzer in both GovCloud regions.
     config = Config(use_fips_endpoint=True) if args.partition == "aws-us-gov" else None

@@ -147,6 +147,20 @@ run "logging_admin_cannot_start_with_a_wildcard" {
   expect_failures = [var.bedrock_logging_admin_role_arns]
 }
 
+run "logging_admin_accepts_short_exact_names" {
+  command = plan
+
+  variables {
+    # No wildcard in the name: each matches exactly one role.
+    bedrock_logging_admin_role_arns = ["arn:*:iam::*:role/ci", "arn:*:iam::*:role/ml/bedrock-admin"]
+  }
+
+  assert {
+    condition     = strcontains(aws_organizations_policy.this["deny-disable-bedrock-logging-and-guardrails"].content, "role/ml/bedrock-admin")
+    error_message = "Exact role names without wildcards should be accepted and rendered."
+  }
+}
+
 run "logging_admin_needs_three_literal_characters" {
   command = plan
 
@@ -308,6 +322,20 @@ run "bedrock_exemption_cannot_start_with_a_wildcard" {
   }
 
   expect_failures = [var.bedrock_iam_user_exempt_principal_arns]
+}
+
+run "bedrock_exemption_accepts_short_exact_names" {
+  command = plan
+
+  variables {
+    enable_deny_bedrock_long_term_credentials = true
+    bedrock_iam_user_exempt_principal_arns    = ["arn:*:iam::*:user/bi"]
+  }
+
+  assert {
+    condition     = strcontains(aws_organizations_policy.this["deny-bedrock-long-term-credentials"].content, "user/bi")
+    error_message = "An exact IAM user name without wildcards should be accepted and rendered."
+  }
 }
 
 run "bedrock_exemption_needs_three_literal_characters" {

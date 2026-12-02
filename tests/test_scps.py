@@ -719,6 +719,16 @@ def test_govcloud_render_allows_only_govcloud_regions(govcloud):
     assert decide(govcloud, req("ec2:RunInstances", principal, region="us-east-1")) is Decision.EXPLICIT_DENY
 
 
+def test_china_render_allows_only_china_regions():
+    # render() must pick cn-* regions itself; the module rejects others for aws-cn.
+    from guardrails_tools.render import render
+
+    china = render(partition="aws-cn")
+    principal = f"arn:aws-cn:iam::{ACCOUNT}:role/app-deployer"
+    assert decide(china, req("ec2:RunInstances", principal, region="cn-north-1")) is Decision.ALLOW
+    assert decide(china, req("ec2:RunInstances", principal, region="us-east-1")) is Decision.EXPLICIT_DENY
+
+
 VENDOR_ROLE = f"arn:aws:iam::{ACCOUNT}:role/vendor-fireworks-evals"
 VENDOR_USER = f"arn:aws:iam::{ACCOUNT}:user/vendor-fireworks-datasets"
 VENDOR_IP = "203.0.113.40"

@@ -35,8 +35,9 @@ get around it with `sts:GetFederationToken`. Roles and Identity Center or
 SAML sessions (`AssumedRole`) are not matched. The exemption list holds
 IAM user ARNs, so sessions an exempt user mints with `GetFederationToken`
 (`arn:<partition>:sts::<account>:federated-user/<name>`) stay denied. An
-exemption whose user name (or path) does not start with at least three
-non-wildcard characters (`user/*`, `user/*-*`) is rejected.
+exact user name with no `*` or `?` (`user/bi`) is accepted; a pattern
+whose user name (or path) does not start with at least three non-wildcard
+characters (`user/*`, `user/*-*`) is rejected.
 
 `bedrock_logging_admin_role_arns` is empty by default, which leaves
 Bedrock invocation logging reconfigurable by anyone with IAM permission.
@@ -50,9 +51,10 @@ is denied:
   ]
 ```
 
-A role name (or path) that does not start with at least three
-non-wildcard characters (`role/*`, `role/*-*`) is rejected, because it
-would exempt nearly every role. This module does not protect the listed roles
+An exact role name with no `*` or `?` (`role/ci`) is accepted; a pattern
+whose role name (or path) does not start with at least three non-wildcard
+characters (`role/*`, `role/*-*`) is rejected, because it would exempt
+nearly every role. This module does not protect the listed roles
 themselves: an account admin who can change an exempt role's trust policy
 can assume it and reconfigure logging. Give those roles a name under a
 prefix that only your exempt principals may change (the `scp-baseline`
