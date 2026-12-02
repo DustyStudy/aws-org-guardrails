@@ -17,7 +17,9 @@ invocation — so this is a two-phase flow, both handled by the same
 Lambda:
 
 1. **`notebook_create_or_update`** rule — matches
-   `CreateNotebookInstance`/`UpdateNotebookInstance` CloudTrail events. If
+   successful `CreateNotebookInstance`/`UpdateNotebookInstance`
+   CloudTrail events (calls with an `errorCode`, such as a quota or SCP
+   denial, are ignored because no notebook was created or changed). If
    the notebook is non-compliant, the Lambda tags it
    `sagemaker-remediation-pending=true` and stops it if running.
 2. **`notebook_state_change`** rule — matches SageMaker's own **native**
@@ -56,12 +58,24 @@ target GovCloud region first.
 | `auto_restart` | Restart the notebook after remediation | `false` |
 | `code_signing_config_arn` | ARN of an existing code-signing config (optional) | `null` |
 
+## Failure alerts
+
+An invocation that still fails after Lambda's two async retries lands in
+the KMS-encrypted dead-letter queue. The `dlq_not_empty` CloudWatch alarm
+fires when that queue holds any message and notifies this module's SNS
+topic. Because the topic is encrypted with the module's KMS key, the key
+policy lets `cloudwatch.amazonaws.com` use it (this account only), and the
+topic policy lets only this alarm publish as CloudWatch, as
+[AWS describes for encrypted topics](https://repost.aws/knowledge-center/cloudwatch-configure-alarm-sns).
+After fixing the cause, inspect and purge the DLQ so the alarm resets.
+
 ## Outputs
 
 | Name | Description |
 |---|---|
 | `lambda_function_arn` | ARN of the remediation Lambda |
 | `sns_topic_arn` | ARN of the SNS notification topic |
+| `dead_letter_queue_arn` | ARN of the Lambda's dead-letter queue (alarmed: see Failure alerts) |
 
 ## Testing it
 

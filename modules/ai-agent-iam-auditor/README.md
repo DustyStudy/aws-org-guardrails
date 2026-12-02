@@ -75,7 +75,8 @@ clean bill of health when it is complete.
 
 If publishing to SNS fails, the invocation fails, so the error shows up in
 Lambda errors, retries and the dead-letter queue instead of a silent
-success. A summary that would exceed SNS's 256 KB limit is truncated with a
+success. A message in the dead-letter queue raises the `dlq_not_empty`
+alarm (see Failure alerts). A summary that would exceed SNS's 256 KB limit is truncated with a
 note; every flagged role is also logged to the function's CloudWatch log
 group.
 
@@ -113,12 +114,24 @@ Works the same in GovCloud.
 | `check_bedrock_agent_action_groups` | Also audit Bedrock Agent action-group Lambda roles | `true` |
 | `code_signing_config_arn` | ARN of an existing code-signing config (optional) | `null` |
 
+## Failure alerts
+
+An invocation that still fails after Lambda's two async retries lands in
+the KMS-encrypted dead-letter queue. The `dlq_not_empty` CloudWatch alarm
+fires when that queue holds any message and notifies this module's SNS
+topic. Because the topic is encrypted with the module's KMS key, the key
+policy lets `cloudwatch.amazonaws.com` use it (this account only), and the
+topic policy lets only this alarm publish as CloudWatch, as
+[AWS describes for encrypted topics](https://repost.aws/knowledge-center/cloudwatch-configure-alarm-sns).
+After fixing the cause, inspect and purge the DLQ so the alarm resets.
+
 ## Outputs
 
 | Name | Description |
 |---|---|
 | `lambda_function_arn` | ARN of the auditor Lambda |
 | `sns_topic_arn` | ARN of the SNS notification topic |
+| `dead_letter_queue_arn` | ARN of the Lambda's dead-letter queue (alarmed: see Failure alerts) |
 
 ## Notes
 

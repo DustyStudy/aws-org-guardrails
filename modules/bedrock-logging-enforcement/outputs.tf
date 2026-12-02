@@ -17,3 +17,8 @@ output "bedrock_log_group_name" {
   description = "Name of the CloudWatch Logs group Bedrock delivers invocation logs to."
   value       = aws_cloudwatch_log_group.bedrock_logs.name
 }
+
+output "dead_letter_queue_arn" {
+  description = "ARN of the Lambda's dead-letter queue. The dlq_not_empty alarm notifies the SNS topic when it holds messages."
+  value       = aws_sqs_queue.dlq.arn
+}

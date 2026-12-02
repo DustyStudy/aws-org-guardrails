@@ -44,12 +44,24 @@ GovCloud region first.
 | `log_embedding_data` | Log embedding inputs | `false` |
 | `code_signing_config_arn` | ARN of an existing code-signing config (optional) | `null` |
 
+## Failure alerts
+
+An invocation that still fails after Lambda's two async retries lands in
+the KMS-encrypted dead-letter queue. The `dlq_not_empty` CloudWatch alarm
+fires when that queue holds any message and notifies this module's SNS
+topic. Because the topic is encrypted with the module's KMS key, the key
+policy lets `cloudwatch.amazonaws.com` use it (this account only), and the
+topic policy lets only this alarm publish as CloudWatch, as
+[AWS describes for encrypted topics](https://repost.aws/knowledge-center/cloudwatch-configure-alarm-sns).
+After fixing the cause, inspect and purge the DLQ so the alarm resets.
+
 ## Outputs
 
 | Name | Description |
 |---|---|
 | `lambda_function_arn` | ARN of the enforcement Lambda |
 | `sns_topic_arn` | ARN of the SNS notification topic |
+| `dead_letter_queue_arn` | ARN of the Lambda's dead-letter queue (alarmed: see Failure alerts) |
 | `bedrock_log_bucket_name` | S3 bucket Bedrock delivers logs to |
 | `bedrock_log_group_name` | CloudWatch Logs group Bedrock delivers logs to |
 

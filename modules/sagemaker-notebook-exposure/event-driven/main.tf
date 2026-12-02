@@ -63,6 +63,18 @@ resource "aws_kms_key" "log_encryption" {
           StringEquals = { "kms:CallerAccount" = data.aws_caller_identity.current.account_id }
         }
       },
+      {
+        # The DLQ alarm publishes to the topic this key encrypts.
+        # https://repost.aws/knowledge-center/cloudwatch-configure-alarm-sns
+        Sid       = "AllowCloudWatchAlarmsUseOfKey"
+        Effect    = "Allow"
+        Principal = { Service = "cloudwatch.amazonaws.com" }
+        Action    = ["kms:Decrypt", "kms:GenerateDataKey*"]
+        Resource  = "*"
+        Condition = {
+          StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+        }
+      },
     ]
   })
 }
@@ -179,13 +191,15 @@ resource "aws_cloudwatch_log_group" "remediate" {
 
 resource "aws_cloudwatch_event_rule" "notebook_create_or_update" {
   name        = "${var.name_prefix}-notebook-create-or-update"
-  description = "Matches CreateNotebookInstance/UpdateNotebookInstance API calls captured by CloudTrail."
+  description = "Matches successful CreateNotebookInstance/UpdateNotebookInstance API calls captured by CloudTrail."
 
   event_pattern = jsonencode({
     source      = ["aws.sagemaker"]
     detail-type = ["AWS API Call via CloudTrail"]
     detail = {
       eventName = ["CreateNotebookInstance", "UpdateNotebookInstance"]
+      # Skip failed calls (quota, SCP denial): there is no notebook to fix.
+      errorCode = [{ exists = false }]
     }
   })
 }
@@ -224,4 +238,43 @@ resource "aws_lambda_permission" "allow_state_change_rule" {
   function_name = aws_lambda_function.remediate.function_name
   principal     = "events.amazonaws.com"
   source_arn    = aws_cloudwatch_event_rule.notebook_state_change.arn
+}
+
+# Failed invocations land in the DLQ after Lambda's async retries; alert on
+# the module's own topic so a failure is never lost silently.
+resource "aws_cloudwatch_metric_alarm" "dlq_not_empty" {
+  alarm_name          = "${aws_sqs_queue.dlq.name}-not-empty"
+  alarm_description   = "Messages in ${aws_sqs_queue.dlq.name}: a Lambda invocation failed after all retries."
+  namespace           = "AWS/SQS"
+  metric_name         = "ApproximateNumberOfMessagesVisible"
+  dimensions          = { QueueName = aws_sqs_queue.dlq.name }
+  statistic           = "Maximum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.remediation.arn]
+}
+
+# CloudWatch alarms publish as the cloudwatch.amazonaws.com service
+# principal, which the default topic policy does not name. Same-account IAM
+# principals (the Lambda role) keep access through their identity policies.
+resource "aws_sns_topic_policy" "remediation" {
+  arn = aws_sns_topic.remediation.arn
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "AllowDLQAlarmPublish"
+      Effect    = "Allow"
+      Principal = { Service = "cloudwatch.amazonaws.com" }
+      Action    = "SNS:Publish"
+      Resource  = aws_sns_topic.remediation.arn
+      Condition = {
+        StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+        ArnLike      = { "aws:SourceArn" = aws_cloudwatch_metric_alarm.dlq_not_empty.arn }
+      }
+    }]
+  })
 }
