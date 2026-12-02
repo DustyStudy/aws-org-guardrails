@@ -165,6 +165,32 @@ def test_failed_update_keeps_the_tag_and_notifies(make_fn):
     assert "FAILED" in fn.sns.publish.call_args.kwargs["Subject"]
 
 
+_PUBLISH_DENIED = ClientError({"Error": {"Code": "AuthorizationError"}}, "Publish")
+
+
+def test_lost_recreate_notice_fails_the_invocation_and_keeps_the_tag(make_fn):
+    fn = make_fn(_description(status="Stopped", internet="Enabled", root="Disabled"), pending=True)
+    fn.sns.publish.side_effect = _PUBLISH_DENIED
+
+    with pytest.raises(ClientError):
+        fn.lambda_handler(_stopped_event(), None)
+
+    fn.sagemaker.delete_tags.assert_not_called()
+
+
+def test_lost_failure_notice_fails_the_invocation(make_fn):
+    fn = make_fn(_description(status="Stopped", root="Enabled"), pending=True)
+    fn.sagemaker.update_notebook_instance.side_effect = ClientError(
+        {"Error": {"Code": "ValidationException", "Message": "no subnet"}}, "UpdateNotebookInstance"
+    )
+    fn.sns.publish.side_effect = _PUBLISH_DENIED
+
+    with pytest.raises(ClientError):
+        fn.lambda_handler(_stopped_event(), None)
+
+    fn.sagemaker.delete_tags.assert_not_called()
+
+
 def test_non_stopped_state_change_is_ignored(make_fn):
     fn = make_fn(_description())
 

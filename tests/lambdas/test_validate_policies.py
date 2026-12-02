@@ -19,16 +19,21 @@ def run(load_lambda, monkeypatch):
         client = MagicMock()
         paginate = client.get_paginator.return_value.paginate
         paginate.return_value = [{"findings": list(findings)}]
-        monkeypatch.setattr(script.boto3, "client", lambda *args, **kwargs: client)
+        script.client_kwargs = []
+        monkeypatch.setattr(
+            script.boto3, "client", lambda *args, **kwargs: script.client_kwargs.append(kwargs) or client
+        )
         monkeypatch.setattr(sys, "argv", [SCRIPT, *argv])
         return script, script.main(), [call.kwargs for call in paginate.call_args_list]
 
     return _run
 
 
-@pytest.mark.parametrize("partition", ["aws", "aws-us-gov"])
-def test_default_and_all_options_renders_are_both_submitted(run, partition):
-    script, exit_code, calls = run("--partition", partition)
+@pytest.mark.parametrize(
+    ("partition", "region"), [("aws", "us-east-1"), ("aws-us-gov", "us-gov-west-1")], ids=["aws", "aws-us-gov"]
+)
+def test_default_and_all_options_renders_are_both_submitted(run, partition, region):
+    script, exit_code, calls = run("--partition", partition, "--region", region)
     default = render(partition=partition)
 
     assert exit_code == 0
@@ -41,6 +46,32 @@ def test_default_and_all_options_renders_are_both_submitted(run, partition):
         assert document in scps
         assert opted_in.scps[name] in scps
     assert any(opted_in.scps[name] != document for name, document in default.scps.items())
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--partition", "aws-us-gov"],
+        ["--partition", "aws-us-gov", "--region", "us-east-1"],
+        ["--region", "us-gov-west-1"],
+        ["--partition", "aws", "--region", "us-gov-east-1"],
+    ],
+)
+def test_partition_and_region_must_agree(run, argv, capsys):
+    # A GovCloud render sent to a commercial endpoint would pass for the wrong reason.
+    with pytest.raises(SystemExit) as raised:
+        run(*argv)
+
+    assert raised.value.code == 2
+    assert "--region" in capsys.readouterr().err
+
+
+def test_govcloud_client_uses_the_given_region_and_fips_endpoint(run):
+    script, _, _ = run("--partition", "aws-us-gov", "--region", "us-gov-east-1")
+
+    (kwargs,) = script.client_kwargs
+    assert kwargs["region_name"] == "us-gov-east-1"
+    assert kwargs["config"].use_fips_endpoint is True
 
 
 def test_all_options_covers_every_opt_in_variable_of_the_render_fixture(load_lambda):

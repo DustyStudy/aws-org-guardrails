@@ -58,7 +58,10 @@ def _notify(subject, message):
     try:
         sns.publish(TopicArn=SNS_TOPIC_ARN, Subject=subject[:100], Message=message)
     except ClientError:
+        # A lost notice must not look like success: fail the invocation so
+        # Lambda retries (every remediation step is idempotent).
         logger.exception("Failed to publish SNS notification")
+        raise
 
 
 def _is_noncompliant(description):

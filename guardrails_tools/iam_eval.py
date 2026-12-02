@@ -281,6 +281,10 @@ def statement_applies(statement: Mapping[str, Any], request: Request) -> bool:
     unknown = set(statement) - known
     if unknown:
         raise UnsupportedPolicyFeature(f"statement elements {sorted(unknown)} are not supported")
+    # IAM rejects these pairs; checked up front so a non-matching Action can't skip it.
+    for positive, negated in (("Action", "NotAction"), ("Resource", "NotResource")):
+        if positive in statement and negated in statement:
+            raise UnsupportedPolicyFeature(f"statement has both {positive} and {negated}")
 
     if "Action" in statement:
         if not _any_pattern_matches(_as_list(statement["Action"]), request.action, request, case_sensitive=False):
