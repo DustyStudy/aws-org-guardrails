@@ -6,6 +6,71 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Upgrade notes
+
+These changes can make an existing configuration fail to plan or change
+what a policy denies. Details are in `RELEASE_CHECKLIST.md`.
+
+- **Permissions boundary:** a bounded principal can no longer attach,
+  detach, put or delete policies on, or update the trust policy of, a role
+  or user that does not carry this boundary, including one under the
+  delegated path (for example a role an unbounded pipeline created there).
+  Put the boundary on such principals or move them off the delegated path.
+  Bounded principals also lose the IAM password policy, account alias and
+  STS global-endpoint token settings.
+- **`ProtectThreatDetection`** also denies
+  `securityhub:DisableImportFindingsForProduct`,
+  `guardduty:DeleteThreatIntelSet`, `UpdateThreatIntelSet` and
+  `UpdateMemberDetectors` to non-exempt roles.
+- **`ai-ml-guardrails`:** an exemption ARN must be an exact role or user
+  name, or a pattern whose name starts with at least 3 non-wildcard
+  characters (`role/*-*` and `role/se*` now fail the plan; `role/ci` passes).
+- **`policies`:** `cn-*` regions need `partition = "aws-cn"`, and `aws-cn`
+  accepts only `cn-*` regions, even with region restriction off (the default
+  `allowed_regions` are commercial, so `aws-cn` callers must set them).
+- **`scp-baseline`:** new `max_scp_characters` (default 10240) fails the
+  plan when a bundle is larger. Set 5120 where the old limit still applies.
+- **Lambda modules** (`ai-agent-iam-auditor`, `bedrock-logging-enforcement`,
+  both `sagemaker-notebook-exposure` variants): each adds two CloudWatch
+  alarms, on Lambda `Errors` and on its dead-letter queue (about USD 0.20 a
+  month together), an SNS topic policy that lets those alarms publish, and
+  a KMS key-policy statement for
+  `cloudwatch.amazonaws.com`. The topic policy replaces the default one:
+  same-account principals now need an IAM grant to publish or subscribe.
+- `bedrock-logging-enforcement` and the SageMaker remediation Lambda now
+  fail the invocation when remediation or the SNS alert fails, so these
+  show up as Lambda errors, retries and DLQ messages instead of a success.
+
+### Security
+
+- Permissions boundary: closed an escalation where a bounded principal
+  grants AdministratorAccess to an unbounded role under the delegated path,
+  adds itself to its trust policy and assumes it.
+- Failed Bedrock logging re-enables and lost SNS alerts no longer look like
+  successful runs; Lambda errors and the dead-letter queues are now alarmed.
+
+### Fixed
+
+- `requirements-dev.txt` installs on Windows (`colorama` was missing from
+  the hash-locked file); a test catches the next lock that drops it.
+- The event-driven SageMaker rule ignores failed `CreateNotebookInstance`
+  and `UpdateNotebookInstance` calls.
+- `ai-agent-iam-auditor` flags a wildcard resource type (`kms:*` on
+  `...:*/*`).
+- `guardrails_tools.iam_eval` rejects a statement with both `Action` and
+  `NotAction`, or `Resource` and `NotResource`.
+- `scripts/validate_policies.py` requires a `us-gov-*` region for
+  `--partition aws-us-gov` (and uses the FIPS endpoint there) and a `cn-*`
+  region for `aws-cn`, so a render is never validated against another
+  partition's endpoint. `guardrails_tools.render` picks `cn-*` regions for
+  `aws-cn`.
+- `ai-ml-guardrails` README documents how many SCPs it attaches per target.
+
+### Changed
+
+- Dependencies: boto3 1.44.11, ruff 0.17.6, harden-runner 2.23.0,
+  codeql-action 4.39.5.
+
 ## [0.4.0] - 2026-11-29
 
 ### Upgrade notes (release review, 2026-11-30)

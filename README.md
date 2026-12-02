@@ -20,11 +20,11 @@ for Bedrock and SageMaker. The policies use partition-aware ARNs. Live deploymen
   against requests such as "a workload role calls `cloudtrail:StopLogging`"
   and asserts the outcome. Plan-time `terraform test` covers inputs,
   AWS limits and wiring.
-- **Result:** 469 Python tests (policy behavior, the evaluator's own
-  semantics, the AI/ML Lambdas and the validation script) and 99 `terraform test`
+- **Result:** 507 Python tests (policy behavior, the evaluator's own
+  semantics, the AI/ML Lambdas and the validation script) and 121 `terraform test`
   runs across all eleven modules. IAM Access Analyzer reports no blocking
   findings on the default and all-options renders in the commercial
-  partition (GovCloud last checked on the default render before v0.3.0) ([latest results](#latest-test-results)). [Deployed to a real organization and probed with 62 live
+  partition (GovCloud last checked on the default render before v0.3.0; not re-run since) ([latest results](#latest-test-results)). [Deployed to a real organization and probed with 62 live
   probes over two runs](docs/PROOF.md), all matching, after the first run
   exposed two defects the static checks missed. The module tests run against the
   oldest and newest supported Terraform on every push. Mutation checks confirm
@@ -72,7 +72,7 @@ attached.
 
 ## What the guardrails enforce
 
-Four SCP bundles, so FullAWSAccess still fits in the original 5-per-target limit, and each stays under the original 5,120 characters. AWS raised both limits (10 and 10,240) in May 2026; the bundles keep to the old ones on purpose.
+Four SCP bundles, so FullAWSAccess still fits in the original 5-per-target limit. With every option on and the tests' exempt-role list, each bundle stays under the original 5,120 characters in both partitions; every extra exempt ARN adds to that, so a long exempt list can pass it. AWS raised both limits (10 and 10,240) in May 2026. `scp-baseline` checks the size at plan time (`max_scp_characters`, default 10,240; set 5,120 where the old limit applies).
 Every statement is a Deny. Most carry an exemption for a short list of roles
 (break-glass and the security pipeline) so the owners can still repair what
 the guardrail protects.
@@ -88,7 +88,7 @@ the guardrail protects.
 | | Deny creating or resetting service-specific credentials: Bedrock API keys, CodeCommit Git credentials, Keyspaces passwords (optional, off by default) | Yes |
 | | Deny every Amazon SES action to IAM users (optional, off by default; listed SMTP users keep it) | Own user list |
 | `security-services` | Deny stopping or changing CloudTrail trails, CloudTrail Lake event data stores, Insights, and AWS Config recording, delivery channels and aggregators | Yes |
-| | Deny disabling or muting GuardDuty (suppression filters, trusted IP and entity lists, publishing destinations, member monitoring), Security Hub (members, single controls, automation rules) and Access Analyzer (archive rules) | Yes |
+| | Deny disabling or muting GuardDuty (suppression filters, trusted IP and entity lists, threat-intel sets, publishing destinations, member monitoring and protection features), Security Hub (members, single controls, automation rules, product finding imports) and Access Analyzer (archive rules) | Yes |
 | `data-and-compute` | Deny disabling EBS encryption by default | Yes |
 | | Deny changing the account-level S3 Block Public Access | Yes |
 | | Deny launching instances without IMDSv2 | No |
@@ -104,9 +104,10 @@ application teams and pipelines) can do:
 - They cannot remove the boundary or edit the boundary policy.
 - They can only create, change, re-bound or `PassRole` roles under a delegated path (`/workload/` by default).
 - They can only change IAM users and customer managed policies (new versions, deletion) under the same path, so they cannot take over an existing user or rewrite a policy attached to an admin role. IAM groups are out of bounds entirely.
+- They cannot change the policies or trust policy of any role or user that does not carry this boundary, even under the delegated path. `PassRole` and access-key creation cannot be checked that way, so keep only bounded principals under the delegated path.
 - They can only create service-linked roles for a listed set of services.
 - They cannot change or delete existing SAML and OIDC identity providers, which admin roles may trust. Creating new ones stays open (EKS IRSA needs it).
-- Organizations and account settings are out of bounds.
+- Organizations and account settings (including the IAM password policy, account alias and STS token settings) are out of bounds.
 
 The boundary contains no account IDs (resource ARNs use `*`, and the
 boundary check uses `${aws:PrincipalAccount}`), so one rendered document
@@ -185,19 +186,21 @@ Trivy and Gitleaks.
 
 ## Latest test results
 
-v0.4.0, verified on 2026-11-30 on branch
-`claude/project-thread-jarxef`. Full evidence, findings and open items:
+v0.5.0 release candidate, verified on 2026-12-01 at commit `47229af`
+(branch `release/v0.5.0`) from a fresh clone and a fresh hash-locked
+install on Windows 11. Full evidence, findings and open items:
 [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 
 | Check | Result |
 |---|---|
-| `terraform fmt`, `terraform validate` (14 roots on 1.16.4; the 7 `>= 1.5.0` modules also on 1.5.7) | pass |
-| `terraform test` on Terraform 1.9.8 and 1.16.4 (mocked providers) | 99 of 99 on each |
+| `pip install --require-hashes -r requirements-dev.txt` | installs on Windows and Linux |
+| `terraform fmt`, `terraform validate` (14 roots, Terraform 1.16.6) | pass |
+| `terraform test` (mocked providers), Terraform 1.16.6 locally; CI runs 1.9.8 and 1.16.4 | 121 of 121 |
 | `ruff check`, `ruff format --check` | pass |
-| `pytest` (boto3 mocked) | 469 passed |
-| Checkov, Trivy, Gitleaks, zizmor, CodeQL, TFLint (AWS ruleset on every module) | pass in CI on the pull request |
-| IAM Access Analyzer `ValidatePolicy`, default and all-options renders plus the standalone AI/ML SCPs | 0 blocking findings in `aws` (2026-11-30); GovCloud not run |
-| Live probes of the statements added since v0.3.0 | deferred: they are opt-in and off by default |
+| `pytest` (boto3 mocked) | 507 passed |
+| Checkov, Trivy, Gitleaks, zizmor, CodeQL, TFLint (AWS ruleset on every module) | run in CI on the release pull request |
+| IAM Access Analyzer `ValidatePolicy`, default and all-options renders plus the standalone AI/ML SCPs | 0 blocking findings in `aws` (2026-12-01); GovCloud not run (no GovCloud credentials) |
+| Live probes of statements added since v0.3.0, and live delivery of the new failure alarms | not run: needs a sandbox deployment |
 
 Every check except Access Analyzer uses mocks or offline rendering. Access
 Analyzer ran read-only and created nothing.
