@@ -64,7 +64,7 @@ resource "aws_kms_key" "log_encryption" {
         }
       },
       {
-        # The DLQ alarm publishes to the topic this key encrypts.
+        # The failure alarms publish to the topic this key encrypts.
         # https://repost.aws/knowledge-center/cloudwatch-configure-alarm-sns
         Sid       = "AllowCloudWatchAlarmsUseOfKey"
         Effect    = "Allow"
@@ -261,6 +261,23 @@ resource "aws_cloudwatch_metric_alarm" "dlq_not_empty" {
   alarm_actions       = [aws_sns_topic.audit.arn]
 }
 
+# Any failed attempt, including an alert that failed to send after a
+# successful fix (the async retry then succeeds, so nothing reaches the DLQ).
+resource "aws_cloudwatch_metric_alarm" "lambda_errors" {
+  alarm_name          = "${aws_lambda_function.audit.function_name}-errors"
+  alarm_description   = "${aws_lambda_function.audit.function_name} reported an error: a run or its SNS alert failed."
+  namespace           = "AWS/Lambda"
+  metric_name         = "Errors"
+  dimensions          = { FunctionName = aws_lambda_function.audit.function_name }
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.audit.arn]
+}
+
 # CloudWatch alarms publish as the cloudwatch.amazonaws.com service
 # principal, which the default topic policy does not name. Same-account IAM
 # principals (the Lambda role) keep access through their identity policies.
@@ -270,14 +287,17 @@ resource "aws_sns_topic_policy" "audit" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Sid       = "AllowDLQAlarmPublish"
+      Sid       = "AllowFailureAlarmsPublish"
       Effect    = "Allow"
       Principal = { Service = "cloudwatch.amazonaws.com" }
       Action    = "SNS:Publish"
       Resource  = aws_sns_topic.audit.arn
       Condition = {
         StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
-        ArnLike      = { "aws:SourceArn" = aws_cloudwatch_metric_alarm.dlq_not_empty.arn }
+        ArnLike = { "aws:SourceArn" = [
+          aws_cloudwatch_metric_alarm.dlq_not_empty.arn,
+          aws_cloudwatch_metric_alarm.lambda_errors.arn,
+        ] }
       }
     }]
   })

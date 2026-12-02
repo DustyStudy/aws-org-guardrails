@@ -60,14 +60,26 @@ target GovCloud region first.
 
 ## Failure alerts
 
-An invocation that still fails after Lambda's two async retries lands in
-the KMS-encrypted dead-letter queue. The `dlq_not_empty` CloudWatch alarm
-fires when that queue holds any message and notifies this module's SNS
-topic. Because the topic is encrypted with the module's KMS key, the key
-policy lets `cloudwatch.amazonaws.com` use it (this account only), and the
-topic policy lets only this alarm publish as CloudWatch, as
+Two CloudWatch alarms notify this module's SNS topic:
+
+- `lambda_errors` fires on any failed attempt (the Lambda's `Errors`
+  metric), including an alert that failed to send after a successful fix.
+  In that case the async retry finds everything compliant and succeeds,
+  so nothing reaches the dead-letter queue.
+- `dlq_not_empty` fires when the KMS-encrypted dead-letter queue holds a
+  message: a run that failed all of Lambda's async retries. It also covers
+  invocations that never ran (for example throttled ones), which `Errors`
+  does not count.
+
+Because the topic is encrypted with the module's KMS key, the key policy
+lets `cloudwatch.amazonaws.com` use it (this account only), and the topic
+policy lets only these two alarms publish as CloudWatch, as
 [AWS describes for encrypted topics](https://repost.aws/knowledge-center/cloudwatch-configure-alarm-sns).
-After fixing the cause, inspect and purge the DLQ so the alarm resets.
+After fixing the cause, inspect and purge the DLQ so its alarm resets.
+
+Both alarms publish to the same topic, so if the topic itself is broken
+(deleted, its key disabled, or its policy changed) neither can deliver.
+Check the alarm state in the CloudWatch console if alerts go quiet.
 
 ## Outputs
 

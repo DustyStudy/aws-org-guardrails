@@ -29,6 +29,12 @@ mock_provider "aws" {
 }
 mock_provider "archive" {}
 
+# Distinct alarm ARNs, so the topic policy test can tell the two alarms apart.
+override_resource {
+  target = aws_cloudwatch_metric_alarm.lambda_errors
+  values = { arn = "arn:aws:cloudwatch:us-east-1:123456789012:alarm:errors" }
+}
+
 run "kms_key_rotates_and_has_explicit_deletion_window" {
   command = plan
 
@@ -67,7 +73,7 @@ run "lambda_logs_are_scoped_to_its_own_log_group" {
   }
 }
 
-run "dlq_alarm_watches_the_dlq" {
+run "failure_alarms_watch_the_dlq_and_the_function" {
   command = plan
 
   assert {
@@ -82,9 +88,24 @@ run "dlq_alarm_watches_the_dlq" {
     )
     error_message = "The alarm must fire when the Lambda's DLQ holds any visible message."
   }
+
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.lambda_errors.namespace == "AWS/Lambda" &&
+      aws_cloudwatch_metric_alarm.lambda_errors.metric_name == "Errors" &&
+      aws_cloudwatch_metric_alarm.lambda_errors.dimensions["FunctionName"] == aws_lambda_function.remediate.function_name &&
+      aws_cloudwatch_metric_alarm.lambda_errors.statistic == "Sum" &&
+      aws_cloudwatch_metric_alarm.lambda_errors.period == 300 &&
+      aws_cloudwatch_metric_alarm.lambda_errors.evaluation_periods == 1 &&
+      aws_cloudwatch_metric_alarm.lambda_errors.comparison_operator == "GreaterThanThreshold" &&
+      aws_cloudwatch_metric_alarm.lambda_errors.threshold == 0 &&
+      aws_cloudwatch_metric_alarm.lambda_errors.treat_missing_data == "notBreaching"
+    )
+    error_message = "The errors alarm must fire on any failed invocation of the module's Lambda."
+  }
 }
 
-run "dlq_alarm_can_deliver_to_encrypted_topic" {
+run "failure_alarms_can_deliver_to_encrypted_topic" {
   command = apply
 
   assert {
@@ -95,6 +116,11 @@ run "dlq_alarm_can_deliver_to_encrypted_topic" {
   assert {
     condition     = aws_cloudwatch_metric_alarm.dlq_not_empty.alarm_actions == toset([aws_sns_topic.remediation.arn])
     error_message = "The DLQ alarm must notify the module's SNS topic."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.lambda_errors.alarm_actions == toset([aws_sns_topic.remediation.arn])
+    error_message = "The errors alarm must notify the module's SNS topic."
   }
 
   assert {
@@ -113,8 +139,13 @@ run "dlq_alarm_can_deliver_to_encrypted_topic" {
   assert {
     condition = anytrue([
       for s in jsondecode(aws_sns_topic_policy.remediation.policy).Statement :
-      s.Principal.Service == "cloudwatch.amazonaws.com" && s.Condition.ArnLike["aws:SourceArn"] == aws_cloudwatch_metric_alarm.dlq_not_empty.arn
+      s.Principal.Service == "cloudwatch.amazonaws.com" &&
+      s.Condition.StringEquals["aws:SourceAccount"] != null &&
+      toset(s.Condition.ArnLike["aws:SourceArn"]) == toset([
+        aws_cloudwatch_metric_alarm.dlq_not_empty.arn,
+        aws_cloudwatch_metric_alarm.lambda_errors.arn,
+      ])
     ])
-    error_message = "The topic policy must let only this alarm publish as CloudWatch."
+    error_message = "The topic policy must let exactly the DLQ and errors alarms publish as CloudWatch."
   }
 }
