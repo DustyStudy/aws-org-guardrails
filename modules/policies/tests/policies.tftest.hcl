@@ -378,6 +378,43 @@ run "rejects_commercial_regions_in_govcloud" {
   expect_failures = [var.allowed_regions]
 }
 
+run "rejects_commercial_regions_in_china" {
+  command = plan
+
+  variables {
+    partition             = "aws-cn"
+    exempt_principal_arns = ["arn:aws-cn:iam::*:role/security-breakglass"]
+    allowed_regions       = ["cn-north-1", "us-east-1"]
+  }
+
+  expect_failures = [var.allowed_regions]
+}
+
+run "rejects_china_regions_outside_aws_cn" {
+  command = plan
+
+  variables {
+    allowed_regions = ["us-east-1", "cn-northwest-1"]
+  }
+
+  expect_failures = [var.allowed_regions]
+}
+
+run "accepts_china_regions_in_aws_cn" {
+  command = plan
+
+  variables {
+    partition             = "aws-cn"
+    exempt_principal_arns = ["arn:aws-cn:iam::*:role/security-breakglass"]
+    allowed_regions       = ["cn-north-1", "cn-northwest-1"]
+  }
+
+  assert {
+    condition     = strcontains(output.scp_policies["region-restriction"], "cn-northwest-1")
+    error_message = "China regions should render for partition aws-cn."
+  }
+}
+
 run "rejects_non_role_exempt_principals" {
   command = plan
 

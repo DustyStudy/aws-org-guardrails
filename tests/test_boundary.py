@@ -82,8 +82,9 @@ def test_policies_outside_the_delegated_path_cannot_be_rewritten(commercial, act
     ],
 )
 def test_existing_users_outside_the_delegated_path_cannot_be_taken_over(commercial, action):
-    assert decide(commercial, action, f"arn:aws:iam::{ACCOUNT}:user/alice-admin") is Decision.EXPLICIT_DENY
-    assert decide(commercial, action, f"arn:aws:iam::{ACCOUNT}:user/workload/ci") is Decision.ALLOW
+    ctx = {"iam:PermissionsBoundary": BOUNDARY_ARN}
+    assert decide(commercial, action, f"arn:aws:iam::{ACCOUNT}:user/alice-admin", **ctx) is Decision.EXPLICIT_DENY
+    assert decide(commercial, action, f"arn:aws:iam::{ACCOUNT}:user/workload/ci", **ctx) is Decision.ALLOW
 
 
 @pytest.mark.parametrize(
@@ -111,8 +112,34 @@ def test_admin_roles_cannot_be_modified(commercial):
         "iam:UpdateAssumeRolePolicy",
         "iam:DeleteRole",
     ):
-        assert decide(commercial, action, ADMIN_ROLE) is Decision.EXPLICIT_DENY
-        assert decide(commercial, action, APP_ROLE) is Decision.ALLOW
+        ctx = {"iam:PermissionsBoundary": BOUNDARY_ARN}
+        assert decide(commercial, action, ADMIN_ROLE, **ctx) is Decision.EXPLICIT_DENY
+        assert decide(commercial, action, APP_ROLE, **ctx) is Decision.ALLOW
+
+
+UNBOUNDED_POLICY_CHANGES = [
+    ("iam:AttachRolePolicy", "role"),
+    ("iam:DetachRolePolicy", "role"),
+    ("iam:PutRolePolicy", "role"),
+    ("iam:DeleteRolePolicy", "role"),
+    ("iam:UpdateAssumeRolePolicy", "role"),
+    ("iam:AttachUserPolicy", "user"),
+    ("iam:DetachUserPolicy", "user"),
+    ("iam:PutUserPolicy", "user"),
+    ("iam:DeleteUserPolicy", "user"),
+]
+
+
+@pytest.mark.parametrize(("action", "kind"), UNBOUNDED_POLICY_CHANGES)
+def test_unbounded_principals_under_the_delegated_path_cannot_be_granted_anything(commercial, action, kind):
+    # A role an unbounded pipeline made under the delegated path has no
+    # boundary, so IAM sends no iam:PermissionsBoundary key. Granting it
+    # AdministratorAccess and rewriting its trust would be an escape.
+    target = f"arn:aws:iam::{ACCOUNT}:{kind}/workload/unbounded"
+    assert decide(commercial, action, target) is Decision.EXPLICIT_DENY
+    other = f"arn:aws:iam::{ACCOUNT}:policy/wide-open"
+    assert decide(commercial, action, target, **{"iam:PermissionsBoundary": other}) is Decision.EXPLICIT_DENY
+    assert decide(commercial, action, target, **{"iam:PermissionsBoundary": BOUNDARY_ARN}) is Decision.ALLOW
 
 
 @pytest.mark.parametrize(
@@ -150,7 +177,18 @@ def test_new_identity_providers_can_still_be_created(commercial):
     assert decide(commercial, "iam:CreateOpenIDConnectProvider", oidc) is Decision.ALLOW
 
 
-@pytest.mark.parametrize("action", ["organizations:DescribeOrganization", "account:PutAlternateContact"])
+@pytest.mark.parametrize(
+    "action",
+    [
+        "organizations:DescribeOrganization",
+        "account:PutAlternateContact",
+        "iam:UpdateAccountPasswordPolicy",
+        "iam:DeleteAccountPasswordPolicy",
+        "iam:SetSecurityTokenServicePreferences",
+        "iam:CreateAccountAlias",
+        "iam:DeleteAccountAlias",
+    ],
+)
 def test_organization_and_account_settings_are_out_of_bounds(commercial, action):
     assert decide(commercial, action) is Decision.EXPLICIT_DENY
 

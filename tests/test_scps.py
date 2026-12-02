@@ -290,6 +290,11 @@ def test_pipeline_can_maintain_protected_roles(commercial):
         "securityhub:DisableSecurityHubV2",
         "access-analyzer:CreateArchiveRule",
         "access-analyzer:ApplyArchiveRule",
+        # Findings cut off at the source or threat lists emptied.
+        "securityhub:DisableImportFindingsForProduct",
+        "guardduty:DeleteThreatIntelSet",
+        "guardduty:UpdateThreatIntelSet",
+        "guardduty:UpdateMemberDetectors",
     ],
 )
 def test_workloads_cannot_blind_security_tooling(commercial, action):

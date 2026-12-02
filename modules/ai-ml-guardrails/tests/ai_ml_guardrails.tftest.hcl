@@ -136,6 +136,27 @@ run "logging_admin_cannot_be_every_role" {
   expect_failures = [var.bedrock_logging_admin_role_arns]
 }
 
+run "logging_admin_cannot_start_with_a_wildcard" {
+  command = plan
+
+  variables {
+    # Matches nearly every role: any name with a hyphen in it.
+    bedrock_logging_admin_role_arns = ["arn:*:iam::*:role/*-*"]
+  }
+
+  expect_failures = [var.bedrock_logging_admin_role_arns]
+}
+
+run "logging_admin_needs_three_literal_characters" {
+  command = plan
+
+  variables {
+    bedrock_logging_admin_role_arns = ["arn:*:iam::*:role/se*"]
+  }
+
+  expect_failures = [var.bedrock_logging_admin_role_arns]
+}
+
 run "notebooks_need_vpc_no_internet_no_root" {
   command = plan
 
@@ -273,6 +294,28 @@ run "bedrock_exemption_cannot_be_every_iam_user" {
   variables {
     enable_deny_bedrock_long_term_credentials = true
     bedrock_iam_user_exempt_principal_arns    = ["arn:*:iam::*:user/*"]
+  }
+
+  expect_failures = [var.bedrock_iam_user_exempt_principal_arns]
+}
+
+run "bedrock_exemption_cannot_start_with_a_wildcard" {
+  command = plan
+
+  variables {
+    enable_deny_bedrock_long_term_credentials = true
+    bedrock_iam_user_exempt_principal_arns    = ["arn:aws:iam::*:user/*-*"]
+  }
+
+  expect_failures = [var.bedrock_iam_user_exempt_principal_arns]
+}
+
+run "bedrock_exemption_needs_three_literal_characters" {
+  command = plan
+
+  variables {
+    enable_deny_bedrock_long_term_credentials = true
+    bedrock_iam_user_exempt_principal_arns    = ["arn:*:iam::*:user/a?c-*"]
   }
 
   expect_failures = [var.bedrock_iam_user_exempt_principal_arns]
