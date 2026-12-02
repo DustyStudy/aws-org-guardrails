@@ -1,6 +1,6 @@
 # Release checklist
 
-## v0.5.0 (release candidate)
+## v0.5.0
 
 Release branch: `release/v0.5.0`, cut from `main` at `1026165` (one commit
 after the `v0.4.0` tag, `b545ca9`). Code release candidate: `47229af`; the
@@ -59,7 +59,7 @@ on Windows 11, Python 3.12.10, Terraform 1.16.6.
 | 12 | CI green on the release PR (fmt/validate/TFLint, terraform test 1.9.8 and 1.16.4, pytest, Checkov, Trivy, Gitleaks, zizmor, CodeQL) | all green on the head commit | OPEN | runs on the draft PR |
 | 13 | README, CHANGELOG and module READMEs match the release | current | PASS | README counts, boundary and SCP tables, size note, latest results; CHANGELOG `[Unreleased]` upgrade notes; module READMEs for every changed module |
 | 14 | Live checks: new SCP/boundary statements probed in a sandbox OU, and the new alarms delivering to the encrypted topic | as documented | DEFERRED (owner decision 2026-12-01) | not required for v0.5.0. Offline behavior tests and Access Analyzer cover the policy logic; alarm delivery is only checked with mocked providers. `docs/PROOF.md` keeps listing these statements as not live-probed |
-| 15 | Rename `[Unreleased]` to `[0.5.0]`, README `ref` to `v0.5.0`, merge, tag, GitHub release | released | OPEN | needs the owner's approval |
+| 15 | Rename `[Unreleased]` to `[0.5.0]`, README `ref` to `v0.5.0`, merge, tag, GitHub release | released | IN PROGRESS | owner approved the release 2026-12-01 (GovCloud check 11 left open). CHANGELOG and `ref` done in the release commit; merge, tag `v0.5.0` on the merge commit and publish once CI is green on it |
 
 ### Findings
 
@@ -103,11 +103,9 @@ Nothing to clean up.
 
 ### Next step
 
-1. Owner reviews the draft PR, the upgrade notes and R10-R12.
-2. GovCloud Access Analyzer run (check 11) if GovCloud credentials are
-   available.
-3. On approval: rename `[Unreleased]` to `[0.5.0] - <date>`, bump the
-   README `ref` to `v0.5.0`, merge, tag and publish (check 15).
+1. Merge, tag `v0.5.0` and publish (check 15; approved 2026-12-01).
+2. After the release: GovCloud Access Analyzer run (check 11) when GovCloud
+   credentials are available.
 
 ## v0.4.0 (released 2026-11-29)
 
@@ -152,7 +150,7 @@ separate release plan.
 | 12 | Live probes of SCP statements added since v0.3.0, in a sandbox OU | probes match expectations | DEFERRED (owner decision 2026-11-30) | needs a sandbox organization, credentials and approval to attach SCPs (`proof/` has the harness). Not live-probed yet: `DenySessionManagerPreferencesChanges`, `DenyBackupDestruction`, `DenyEmrLogBucketOutsideOrg`, `DenyAthenaResultsBucketOutsideOrg`, `DenyTaggedKmsKeysOffOrgNetwork`, `DenyVendorOffNetwork*`, `RequireImdsHopLimitOne`, `DenyServiceSpecificCredentials`, `iam:PassRole` in `DenyProtectedRoleChanges`, the new audit-logging and threat-detection actions, the boundary's identity-provider and boundary-swap denies, and the `FederatedUser` match from this review. Run 3 covered instance protection |
 | 13 | README, module READMEs, `docs/PROOF-AI-ML.md` and CHANGELOG match the release | numbers and claims current | PASS | README counts, Access Analyzer scope, boundary `sts:AssumeRole` limit, install command and a latest-results section; CHANGELOG upgrade notes |
 | 14 | CHANGELOG `[Unreleased]` becomes `[0.4.0] - <date>`, README usage `ref` becomes `v0.4.0`, compare link added | done in the commit that is tagged | PASS | owner approved the release 2026-11-30; dated 2026-11-29 (owner's local date, as earlier releases are) |
-| 15 | Tag `v0.4.0` and GitHub release published after merge | released | OPEN | owner approved 2026-11-30 (decision card); tagged on the merge commit after CI passes |
+| 15 | Tag `v0.4.0` and GitHub release published after merge | released | PASS | tag `v0.4.0` on merge commit `b545ca9`; GitHub release published 2026-11-30 |
 
 ### Findings from the pre-release review
 

@@ -117,7 +117,7 @@ works in every account.
 
 ```hcl
 module "scp_baseline" {
-  source = "github.com/DustyStudy/aws-org-guardrails//modules/scp-baseline?ref=v0.4.0"
+  source = "github.com/DustyStudy/aws-org-guardrails//modules/scp-baseline?ref=v0.5.0"
 
   target_ids = ["ou-ab12-cdefgh34"]
   exempt_principal_arns = [
@@ -186,7 +186,7 @@ Trivy and Gitleaks.
 
 ## Latest test results
 
-v0.5.0 release candidate, verified on 2026-12-01 at commit `47229af`
+v0.5.0, verified on 2026-12-01 at commit `47229af`
 (branch `release/v0.5.0`) from a fresh clone and a fresh hash-locked
 install on Windows 11. Full evidence, findings and open items:
 [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
