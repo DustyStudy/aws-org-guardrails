@@ -38,3 +38,14 @@ updates:
       terraform:
         patterns: ["*"]
     open-pull-requests-limit: 5
+
+  - package-ecosystem: "docker"
+    cooldown:
+      default-days: 7
+    directory: "/modules/claude-apps-gateway"
+    schedule:
+      interval: "weekly"
+    groups:
+      docker:
+        patterns: ["*"]
+    open-pull-requests-limit: 5
