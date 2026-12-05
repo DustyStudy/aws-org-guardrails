@@ -4,4 +4,4 @@
 pytest==9.2.0
 ruff==0.17.6
 # The AI/ML module Lambdas import boto3; tests mock every client.
-boto3==1.44.11
+boto3==1.44.13
