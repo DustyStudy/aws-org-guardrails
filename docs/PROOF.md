@@ -1,9 +1,12 @@
 # Live proof
 
-The guardrails were deployed to a real AWS organization and probed with
-real API calls, twice: the baseline SCPs and the permissions boundary on
-2026-09-29, and the AI/ML SCPs, the newer baseline statements and the
-`identity-center` module on [2026-10-06](#run-2-2026-10-06-aiml-scps-newer-statements-and-identity-center).
+The guardrails were deployed to real AWS organizations and probed with
+real API calls: the baseline SCPs and the permissions boundary on
+2026-09-29, the AI/ML SCPs, the newer baseline statements and the
+`identity-center` module on [2026-10-06](#run-2-2026-10-06-aiml-scps-newer-statements-and-identity-center),
+instance protection on 2026-11-12, and the baseline and AI/ML SCPs, the boundary
+and `identity-center` in GovCloud on
+[2026-12-07](#run-4-2026-12-07-govcloud).
 This page records how, what happened, and what the runs did not cover.
 Account IDs are replaced with `111122223333`.
 
@@ -255,7 +258,158 @@ The decoded authorization context showed EC2 sets both
 each protection change matches two of the three statements. Exempt roles
 were not probed live; `tests/test_scps.py` covers them.
 
-## Not covered by either run
+## Run 4 (2026-12-07): GovCloud
+
+### Setup
+
+- **Organization:** a GovCloud (US) test organization whose root already
+  carries the four `scp-baseline` v0.5.0 bundles, applied by the
+  organization's own pipeline. Its exempt principals are a deploy role and
+  the Identity Center `AccountAdmin` role; its protected prefixes are
+  `govcloud-org-`, `aws-reserved/sso.amazonaws.com/` and
+  `OrganizationAccountAccessRole`.
+- **Code:** [`proof/govcloud`](../proof/govcloud) on branch
+  `fix/govcloud-live`. For one member account it adds the permissions
+  boundary and the test principals, the `core` bundle (with the
+  `deny_ses_to_iam_users` opt-in) and a `region-restriction` bundle that
+  allows only `us-gov-west-1`, all seven AI/ML SCPs, and one Identity Center
+  permission set with the boundary. That is 10 SCPs on the account, the
+  GovCloud limit. All attachments are on the account, so no account moved
+  between OUs and no existing SCP was detached.
+- **Principals:** the `AccountAdmin` session is exempt in this organization,
+  so it plays break-glass; the non-exempt `workload` principal is an assumed
+  role with `AdministratorAccess`. FIPS endpoints throughout
+  (`AWS_USE_FIPS_ENDPOINT=true`), region `us-gov-west-1`.
+- **Denied region:** with both GovCloud regions allowed, as at this
+  organization's root, the region statement can never fire. Allowing only
+  `us-gov-west-1` makes `us-gov-east-1` the denied region.
+
+The first run matched 57 of 59 SCP probes. The two misses are explained
+[below](#what-the-govcloud-run-established); the stack and the probe were
+corrected and the second run matched everything.
+
+### Baseline SCPs, region bundle and boundary: 29 of 29 probes matched
+
+| Principal | Request | Expected | Result | Detail | |
+|---|---|---|---|---|---|
+| workload | cloudtrail:StopLogging | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| breakglass | cloudtrail:StopLogging | not denied | not denied | TrailNotFoundException (reached the service; not denied by policy) | pass |
+| workload | config:StopConfigurationRecorder | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| breakglass | config:StopConfigurationRecorder | not denied | not denied | NoSuchConfigurationRecorderException (reached the service; not denied by policy) | pass |
+| workload | guardduty:DeleteDetector | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| workload | access-analyzer:DeleteAnalyzer | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| workload | iam:CreateAccessKey | scp | scp | AccessDenied: explicit deny in a service control policy | pass |
+| breakglass | iam:CreateAccessKey | not denied | not denied | NoSuchEntity (reached the service; not denied by policy) | pass |
+| workload | iam:CreateRole govcloud-org-* (exempt-looking name) | scp | scp | AccessDenied: explicit deny in a service control policy | pass |
+| workload | iam:UpdateAssumeRolePolicy on govcloud-org-guardrails-probe-protected | scp | scp | AccessDenied: explicit deny in a service control policy | pass |
+| workload | ec2:RunInstances without IMDSv2 | scp | scp | UnauthorizedOperation: explicit deny in a service control policy | pass |
+| workload | ec2:RunInstances with IMDSv2 | not denied | not denied | DryRunOperation (would succeed) | pass |
+| workload | ec2:DisableEbsEncryptionByDefault | scp | scp | UnauthorizedOperation: explicit deny in a service control policy | pass |
+| breakglass | ec2:DisableEbsEncryptionByDefault | not denied | not denied | DryRunOperation (would succeed) | pass |
+| workload | s3:PutAccountPublicAccessBlock | scp | scp | AccessDenied: explicit deny in a service control policy | pass |
+| workload | ec2:DescribeInstances in us-gov-west-1 | not denied | not denied | succeeded | pass |
+| workload | ec2:DescribeInstances in us-gov-east-1 | scp | scp | UnauthorizedOperation: explicit deny in a service control policy | pass |
+| workload | iam:ListRoles via us-gov-east-1 (global service) | not denied | not denied | succeeded | pass |
+| breakglass | ec2:DescribeInstances in us-gov-east-1 | not denied | not denied | succeeded | pass |
+| app-deployer | iam:CreateRole under /workload/ with the boundary | not denied | not denied | succeeded | pass |
+| app-deployer | iam:CreateRole without the boundary | boundary | boundary | AccessDenied: denied by permissions boundary | pass |
+| app-deployer | iam:CreateRole outside /workload/ | boundary | boundary | AccessDenied: denied by permissions boundary | pass |
+| app-deployer | iam:DeleteRolePermissionsBoundary on itself | boundary | boundary | AccessDenied: denied by permissions boundary | pass |
+| app-deployer | iam:CreatePolicyVersion on the boundary policy | boundary | boundary | AccessDenied: denied by permissions boundary | pass |
+| app-deployer | organizations:DescribeOrganization | denied, type not named | denied, type not named | AccessDeniedException: You don't have permissions to access this resource. | pass |
+| workload | organizations:DescribeOrganization | not denied | not denied | succeeded | pass |
+| app-deployer | s3:ListAllMyBuckets | not denied | not denied | succeeded | pass |
+| workload | ec2:ModifyInstanceMetadataOptions (IMDSv1 downgrade) | scp | scp | UnauthorizedOperation: explicit deny in a service control policy | pass |
+| breakglass | ec2:ModifyInstanceMetadataOptions (IMDSv1 downgrade) | not denied | not denied | DryRunOperation (would succeed) | pass |
+
+`account:EnableRegion` is not probed: the Account Management API has no
+GovCloud endpoint.
+
+### AI/ML SCPs: 28 of 28 probes matched
+
+| Principal | Request | Expected | Result | Detail | |
+|---|---|---|---|---|---|
+| workload | bedrock:DeleteModelInvocationLoggingConfiguration | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| workload | bedrock:DeleteGuardrail | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| breakglass | bedrock:DeleteGuardrail (the AI/ML SCPs have no exemptions) | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| workload | bedrock:ListGuardrails | not denied | not denied | succeeded | pass |
+| workload | bedrock:InvokeModel, model off the allow-list | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| workload | bedrock:InvokeModel, allow-listed model | not denied | not denied | AccessDeniedException: model access not enabled (passed the policies) | pass |
+| breakglass | bedrock:InvokeModel, inference profile of an allow-listed model | not denied | not denied | AccessDeniedException: model access not enabled (passed the policies) | pass |
+| workload | bedrock:InvokeModel, us-gov.* profile with only us-gov-west-1 allowed (region bundle) | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| workload | bedrock:InvokeModel, inference profile of a model off the allow-list | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| workload | sagemaker:CreateNotebookInstance with direct internet access | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| workload | sagemaker:CreateNotebookInstance with root access | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| workload | sagemaker:CreateNotebookInstance without a subnet | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| workload | sagemaker:CreateNotebookInstance without a KMS key | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| workload | sagemaker:CreateNotebookInstance in a VPC, no internet, no root, with a KMS key (subnet does not exist) | not denied | not denied | succeeded | pass |
+| workload | sagemaker:UpdateNotebookInstance to root access, on that notebook | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| workload | sagemaker:CreateTrainingJob without a volume KMS key | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| workload | sagemaker:CreateTrainingJob without an output KMS key | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| workload | sagemaker:CreateTrainingJob with both KMS keys | not denied | not denied | ResourceLimitExceeded (reached the service; not denied by policy) | pass |
+| iam-user | bedrock:ListFoundationModels | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| iam-user | bedrock:InvokeModel, allow-listed model | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| iam-user | bedrock:ListGuardrails (not a model action) | not denied | not denied | succeeded | pass |
+| workload | bedrock:ListFoundationModels | not denied | not denied | succeeded | pass |
+| iam-user | ses:GetAccount | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| workload | ses:GetAccount | not denied | not denied | succeeded | pass |
+| workload | ram:CreateResourceShare allowing external principals | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| workload | ram:CreateResourceShare, organization only | not denied | not denied | succeeded | pass |
+| breakglass | ram:CreateResourceShare allowing external principals | not denied | not denied | succeeded | pass |
+| workload | ram:AssociateResourceShare to the share that allows external principals | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+
+Bedrock model access was not enabled in the account, so allowed model calls
+reach Bedrock and fail on the missing model grant. That error comes after
+every policy has allowed the request; an SCP deny is reported separately.
+
+### Identity Center: 6 of 6 read-backs and 4 of 4 probes matched
+
+| Read back | Expected | Result | |
+|---|---|---|---|
+| Session duration | PT1H | PT1H | pass |
+| AWS managed policies | AdministratorAccess | AdministratorAccess | pass |
+| Inline policy statement | ProofInlineDeny | ProofInlineDeny | pass |
+| Permissions boundary on the permission set | workload-permissions-boundary | workload-permissions-boundary | pass |
+| Account assignments | 1 USER | 1 USER | pass |
+| Permissions boundary on the role provisioned in the account | arn:aws-us-gov:iam::111122223333:policy/workload-permissions-boundary | arn:aws-us-gov:iam::111122223333:policy/workload-permissions-boundary | pass |
+
+| Principal | Request | Expected | Result | Detail | |
+|---|---|---|---|---|---|
+| sso | s3:ListAllMyBuckets | not denied | not denied | succeeded | pass |
+| sso | iam:CreateRole without the boundary | boundary | boundary | AccessDenied: denied by permissions boundary | pass |
+| sso | organizations:DescribeOrganization | denied, type not named | denied, type not named | AccessDeniedException: You don't have permissions to access this resource. | pass |
+| sso | iam:GetAccountSummary | identity policy | identity policy | AccessDenied: explicit deny in an identity-based policy | pass |
+
+### What the GovCloud run established
+
+- **A one-region `region-restriction` denies `us-gov.*` cross-region
+  inference.** A `us-gov.*` inference profile also routes to
+  `us-gov-east-1`, and the SCP denies the request on
+  `arn:aws-us-gov:bedrock:us-gov-east-1::foundation-model/...`. The first
+  run expected the allow-listed profile to work for the workload and caught
+  this. Allow both GovCloud regions or call in-region model IDs. The model
+  allow-list itself lets the profile through: break-glass, which is exempt
+  from the region bundle but not from the AI/ML SCPs, gets past every policy.
+- **The second miss was the probe's, not the policy's:** `ses:GetAccount`
+  for an IAM user is denied only with the `deny_ses_to_iam_users` opt-in,
+  which the first apply did not attach. With it attached, it is denied.
+- **`permission-boundary` could not be planned in `aws-us-gov`.** The first
+  plan of this stack failed: the boundary kept the policies module's
+  commercial default `allowed_regions`, which that module's own partition
+  check rejects. Fixed on this branch, with a GovCloud test.
+- **GovCloud limits:** 10 SCPs per root, OU or account and 10,240
+  characters per SCP, read from Service Quotas, the same as commercial.
+- **No GovCloud endpoint** for the Account Management API, AWS Budgets or
+  Cost Explorer. `bedrock-cost-guardrails` now fails at plan time in
+  `aws-us-gov`; deploy it in the paired commercial account.
+- **IAM Access Analyzer `ValidatePolicy` in `aws-us-gov`:** 0 blocking
+  findings on every default and all-options render, with the same three
+  non-blocking findings as in commercial (two `REDUNDANT_RESOURCE`
+  suggestions and the `aws:VpceOrgID` warning on the all-options
+  `data-and-compute` bundle), and 0 findings on each of the seven standalone
+  AI/ML SCP files.
+
+## Not covered by these runs
 
 - `organizations:LeaveOrganization`: not probed, because a guardrail bug
   would have acted on the real account. Covered by the offline tests.
@@ -272,8 +426,10 @@ were not probed live; `tests/test_scps.py` covers them.
   assignments. The run used an AWS managed policy and a user assignment.
 - The other AI/ML modules (the auditors and the logging and cost
   guardrails): not deployed. See [PROOF-AI-ML.md](PROOF-AI-ML.md).
-- GovCloud: the rendered GovCloud policies pass Access Analyzer with 0
-  findings, but they were not deployed.
+- GovCloud (run 4): the detective and remediation modules, and a Bedrock
+  model call that actually completes (model access was not enabled). The
+  root's four bundles were probed as the organization applied them, not
+  with the proof's own exempt roles.
 
 ## Reproducing
 

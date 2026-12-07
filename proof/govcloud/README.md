@@ -9,6 +9,7 @@ adds, for one member account only:
 | What | Where | Why |
 |---|---|---|
 | Permissions boundary, `app-deployer` (admin + boundary), `guardrails-probe-workload` (admin, not exempt), one role under a protected prefix | member account | the principals the probes act as and on |
+| `core` bundle with the `deny_ses_to_iam_users` opt-in | member account | the root's bundles do not use that opt-in |
 | `region-restriction` bundle allowing only `us-gov-west-1` | member account | with both GovCloud regions allowed (as at the root) the region statement can never fire; narrowing it makes `us-gov-east-1` the denied region |
 | All seven AI/ML SCPs | member account | attached to the account, so no OU moves |
 | One Identity Center permission set with the boundary, assigned to one user | management account | the `identity-center` module |
@@ -64,4 +65,4 @@ then apply that plan, then `terraform state list` must print nothing.
   call fails with "You don't have access to the model". That request passed
   every policy, so it is reported as not denied, with the reason.
 
-Results: [docs/PROOF.md](../../docs/PROOF.md#run-3-2026-12-07-govcloud).
+Results: [docs/PROOF.md](../../docs/PROOF.md#run-4-2026-12-07-govcloud).

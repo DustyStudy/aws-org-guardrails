@@ -148,11 +148,34 @@ def build_probes(partition: str, account_id: str, role_arn: str, key_arn: str, s
             NOT_DENIED,
             embed,
         ),
-        Probe(
-            "workload",
-            "bedrock:InvokeModel, inference profile of an allow-listed model",
-            NOT_DENIED,
-            converse(models["allowed_profile"]),
+        *(
+            [
+                # proof/govcloud narrows the account to us-gov-west-1, and a us-gov.*
+                # profile also routes to us-gov-east-1, so the region bundle denies
+                # the workload. Break-glass is exempt from that bundle but not from
+                # the AI/ML SCPs, so it shows the allow-list itself lets the profile through.
+                Probe(
+                    "breakglass",
+                    "bedrock:InvokeModel, inference profile of an allow-listed model",
+                    NOT_DENIED,
+                    converse(models["allowed_profile"]),
+                ),
+                Probe(
+                    "workload",
+                    "bedrock:InvokeModel, us-gov.* profile with only us-gov-west-1 allowed (region bundle)",
+                    SCP,
+                    converse(models["allowed_profile"]),
+                ),
+            ]
+            if partition == "aws-us-gov"
+            else [
+                Probe(
+                    "workload",
+                    "bedrock:InvokeModel, inference profile of an allow-listed model",
+                    NOT_DENIED,
+                    converse(models["allowed_profile"]),
+                )
+            ]
         ),
         Probe(
             "workload",

@@ -176,14 +176,16 @@ resource "aws_iam_role" "protected" {
 module "scp_region" {
   source = "../../modules/scp-baseline"
 
-  target_ids                   = [local.account_id]
-  name_prefix                  = "guardrails-proof"
-  enabled_bundles              = ["region-restriction"]
+  target_ids  = [local.account_id]
+  name_prefix = "guardrails-proof"
+  # core again, for the deny_ses_to_iam_users opt-in the root does not use.
+  enabled_bundles              = ["core", "region-restriction"]
   allowed_regions              = [var.region]
   exempt_principal_arns        = var.exempt_principal_arns
   protected_role_name_prefixes = var.protected_role_name_prefixes
+  deny_ses_to_iam_users        = true
   max_scps_per_target          = 10
-  # FullAWSAccess plus the seven AI/ML SCPs below.
+  # FullAWSAccess plus the seven AI/ML SCPs below: 10 in all, the GovCloud limit.
   other_scps_per_target = 8
 
   depends_on = [

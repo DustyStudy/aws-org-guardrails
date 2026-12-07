@@ -7,7 +7,9 @@
 Terraform modules for AWS Organizations guardrails: service control policies,
 a permissions boundary for delegated IAM, and IAM Identity Center permission
 sets that carry that boundary, plus [AI and ML guardrails](#ai-and-ml-guardrails)
-for Bedrock and SageMaker. The policies use partition-aware ARNs. Live deployment tests ran in commercial AWS. GovCloud policies were checked with IAM Access Analyzer. [Verification scope](#status-and-limits).
+for Bedrock and SageMaker. The policies use partition-aware ARNs. Live
+deployment tests ran in commercial AWS and in a GovCloud (US) organization.
+[Verification scope](#status-and-limits).
 
 **At a glance**
 
@@ -20,13 +22,19 @@ for Bedrock and SageMaker. The policies use partition-aware ARNs. Live deploymen
   against requests such as "a workload role calls `cloudtrail:StopLogging`"
   and asserts the outcome. Plan-time `terraform test` covers inputs,
   AWS limits and wiring.
-- **Result:** 507 Python tests (policy behavior, the evaluator's own
-  semantics, the AI/ML Lambdas and the validation script) and 121 `terraform test`
-  runs across all eleven modules. IAM Access Analyzer reports no blocking
-  findings on the default and all-options renders in the commercial
-  partition (GovCloud last checked on the default render before v0.3.0; not re-run since) ([latest results](#latest-test-results)). [Deployed to a real organization and probed with 62 live
-  probes over two runs](docs/PROOF.md), all matching, after the first run
-  exposed two defects the static checks missed. The module tests run against the
+- **Result:** 540 Python tests (policy behavior, the evaluator's own
+  semantics, the AI/ML Lambdas and the validation script) and 140 `terraform test`
+  runs across all eleven modules, each module with an `aws-us-gov` case.
+  IAM Access Analyzer reports no blocking findings on the default and
+  all-options renders in both the commercial and GovCloud partitions
+  ([latest results](#latest-test-results)). [Deployed to a real commercial
+  organization and probed with 62 live probes over two runs](docs/PROOF.md),
+  all matching, after the first run exposed two defects the static checks
+  missed. [Deployed again in a GovCloud organization and probed with 67 live
+  probes](docs/PROOF.md#run-4-2026-12-07-govcloud), all matching, after the
+  GovCloud test found a module that could not be planned in `aws-us-gov`
+  and an AWS behavior worth knowing: a one-region region restriction
+  denies `us-gov.*` cross-region inference. The module tests run against the
   oldest and newest supported Terraform on every push. Mutation checks confirm
   the suite catches an inverted exemption, a hard-coded partition, an
   unscoped IMDSv2 rule and a missing global-service carve-out
@@ -166,12 +174,21 @@ Trivy and Gitleaks.
 
 ## Status and limits
 
-- **Live-tested in the commercial partition** on a sandbox OU: the baseline
+- **Live-tested in commercial AWS and in GovCloud (US):** the baseline
   SCPs, the permissions boundary, the AI/ML SCPs and the `identity-center`
   module (see [docs/PROOF.md](docs/PROOF.md) for what was and was not
-  covered). GovCloud
-  is validated with Access Analyzer but not deployed. Access Analyzer and the
-  live probes are not part of CI yet, because they need AWS credentials.
+  covered). The detective and remediation modules (`ai-agent-iam-auditor`,
+  `bedrock-logging-enforcement`, `sagemaker-notebook-exposure`) and
+  `claude-apps-gateway` have not been deployed in either partition.
+  `bedrock-cost-guardrails` cannot run in GovCloud (no Budgets or Cost
+  Explorer there); deploy it in the paired commercial account. Access
+  Analyzer and the live probes are not part of CI yet, because they need
+  AWS credentials.
+- **GovCloud notes:** with both GovCloud regions allowed the
+  `region-restriction` bundle never fires; allowing only one region denies
+  `us-gov.*` cross-region inference, which also routes to the other region.
+  GovCloud allows 10 SCPs per target and 10,240 characters per SCP, the same
+  as commercial.
 - SCPs do not restrict service-linked roles or the management account.
 - The permissions boundary does not limit `sts:AssumeRole`. A bounded
   principal can assume a same-account role that is not bounded if that
@@ -186,24 +203,23 @@ Trivy and Gitleaks.
 
 ## Latest test results
 
-v0.5.0, verified on 2026-12-01 at commit `47229af`
-(branch `release/v0.5.0`) from a fresh clone and a fresh hash-locked
-install on Windows 11. Full evidence, findings and open items:
+GovCloud readiness, verified on 2026-12-07 on branch `fix/govcloud-live`,
+Windows 11, Terraform 1.16.6. The v0.5.0 release evidence is in
 [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 
 | Check | Result |
 |---|---|
-| `pip install --require-hashes -r requirements-dev.txt` | installs on Windows and Linux |
-| `terraform fmt`, `terraform validate` (14 roots, Terraform 1.16.6) | pass |
-| `terraform test` (mocked providers), Terraform 1.16.6 locally; CI runs 1.9.8 and 1.16.4 | 121 of 121 |
+| `terraform fmt`, `terraform validate` (14 roots plus `proof/govcloud`) | pass |
+| `terraform test` (mocked providers), every module with an `aws-us-gov` case; CI runs 1.9.8 and 1.16.4 | 140 of 140 |
 | `ruff check`, `ruff format --check` | pass |
-| `pytest` (boto3 mocked) | 507 passed |
-| Checkov, Trivy, Gitleaks, zizmor, CodeQL, TFLint (AWS ruleset on every module) | run in CI on the release pull request |
-| IAM Access Analyzer `ValidatePolicy`, default and all-options renders plus the standalone AI/ML SCPs | 0 blocking findings in `aws` (2026-12-01); GovCloud not run (no GovCloud credentials) |
-| Live probes of statements added since v0.3.0, and live delivery of the new failure alarms | deferred (owner decision): needs a sandbox deployment |
+| `pytest` (boto3 mocked) | 540 passed |
+| Checkov, Trivy, Gitleaks, zizmor, CodeQL, TFLint (AWS ruleset on every module) | run in CI on the pull request |
+| IAM Access Analyzer `ValidatePolicy`, default and all-options renders plus the standalone AI/ML SCPs | 0 blocking findings in `aws` (2026-12-01) and in `aws-us-gov` (2026-12-07) |
+| Live probes in a GovCloud organization: baseline SCPs, region bundle, boundary, all seven AI/ML SCPs, Identity Center | 67 of 67 matched ([run 4](docs/PROOF.md#run-4-2026-12-07-govcloud)); stack destroyed afterwards |
+| Live delivery of the failure alarms | not run: the detective modules were not deployed |
 
-Every check except Access Analyzer uses mocks or offline rendering. Access
-Analyzer ran read-only and created nothing.
+Access Analyzer ran read-only and created nothing. The live probes ran
+against a proof stack attached to one GovCloud member account.
 
 ## AI and ML guardrails
 

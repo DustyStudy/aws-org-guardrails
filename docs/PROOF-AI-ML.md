@@ -1,26 +1,28 @@
 # What is verified, and what is not
 
-The five `ai-ml-guardrails` SCPs were attached in a real AWS organization
-on 2026-10-06 and probed with real Bedrock and SageMaker calls: 21 of 21
-matched. The results are in
-[PROOF.md](PROOF.md#run-2-2026-10-06-aiml-scps-newer-statements-and-identity-center).
-The other AI/ML modules have not been deployed; their evidence is offline:
-plan-time tests, Lambda unit tests, static analysis, and IAM Access
-Analyzer policy validation. This page lists what each covers, the numbers from the last run,
-and the gaps.
+The `ai-ml-guardrails` SCPs were attached in real AWS organizations and
+probed with real Bedrock and SageMaker calls: in commercial AWS on
+2026-10-06 ([run 2](PROOF.md#run-2-2026-10-06-aiml-scps-newer-statements-and-identity-center)),
+and all seven in GovCloud on 2026-12-07, 28 of 28 probes matched
+([run 4](PROOF.md#run-4-2026-12-07-govcloud)). The other AI/ML modules have
+not been deployed in either partition; their evidence is offline: plan-time
+tests (each now includes an `aws-us-gov` run), Lambda unit tests, static
+analysis, and IAM Access Analyzer policy validation. This page lists what
+each covers and the gaps.
 
-Numbers are from a local run on 2026-09-29 (Terraform 1.16.4, Checkov
-3.3.20). CI runs everything except Access Analyzer on every pull request.
+Numbers are from a local run on 2026-12-07 (Terraform 1.16.6) unless a row
+says otherwise. CI runs everything except Access Analyzer on every pull
+request.
 
 ## Summary
 
 | Check | Result |
 |---|---|
-| `terraform test` (`ai-ml-guardrails`) | 11 runs, 11 passed (2026-09-30) |
-| pytest (the three Lambdas) | 24 passed |
-| `terraform validate` | 7 of 7 roots valid |
-| Checkov (`--framework terraform`, 118 resources) | 331 passed, 0 failed, 23 skipped |
-| IAM Access Analyzer `ValidatePolicy` (`SERVICE_CONTROL_POLICY`, commercial partition) | 0 findings on each of the 4 original SCPs; `deny-bedrock-long-term-credentials` (added 2026-09-30) not yet validated, but probed live |
+| `terraform test`, AI/ML modules | `ai-ml-guardrails` 28, `bedrock-logging-enforcement` 10, `ai-agent-iam-auditor` 6, `sagemaker-notebook-exposure` 6 + 7, `bedrock-cost-guardrails` 3, `claude-apps-gateway` 5: all passed |
+| pytest, the three Lambdas | 77 passed (auditor 46, logging enforcement 16, notebook exposure 15) |
+| pytest, AI/ML SCPs evaluated with `aws-us-gov` ARNs (`tests/test_ai_ml_govcloud.py`) | 16 passed |
+| IAM Access Analyzer `ValidatePolicy` (`SERVICE_CONTROL_POLICY`), the seven standalone SCPs | 0 findings each in `aws` and in `aws-us-gov` (GovCloud: 2026-12-07) |
+| Checkov (`--framework terraform`, 118 resources) | 331 passed, 0 failed, 23 skipped (2026-09-29; CI runs it on every PR) |
 | Trivy config scan, Gitleaks, `terraform fmt`, TFLint | Run in CI on every PR |
 
 Every Checkov skip is an inline `checkov:skip=<ID>: <reason>` comment next to
@@ -50,16 +52,17 @@ renders and checks the statements.
 The boto3 clients are replaced with mocks. The suites check what each
 Lambda must and must not touch:
 
-- `bedrock-logging-enforcement` (8 tests): a compliant configuration is
+- `bedrock-logging-enforcement` (16 tests, including one that checks the
+  Bedrock client resolves to the FIPS endpoint in GovCloud): a compliant configuration is
   left alone; a missing one is re-enabled and notified; logging to another
   bucket counts as drift; with no destination configured, the function
   refuses to act.
-- `ai-agent-iam-auditor` (18 tests): an AI-service role with admin rights is
+- `ai-agent-iam-auditor` (46 tests): an AI-service role with admin rights is
   flagged, a scoped one is not; a role found through both a trust policy
   and a Bedrock Agent action group is reported once; a Bedrock AgentCore
   role that can reach every runtime, memory or secret is flagged, one
   scoped to its own agent is not.
-- `sagemaker-notebook-exposure` (8 tests): an exposed running notebook is
+- `sagemaker-notebook-exposure` (15 tests): an exposed running notebook is
   tagged and stopped; a notebook whose update fails keeps its
   pending-remediation tag.
 
@@ -92,11 +95,16 @@ done
   `bedrock-cost-guardrails`, `bedrock-logging-enforcement` and
   `sagemaker-notebook-exposure` have not been deployed. What the SCP run
   left out is listed in
-  [PROOF.md](PROOF.md#not-covered-by-either-run).
-- **Only `ai-ml-guardrails` has a `terraform test` suite.** The other five
-  modules are covered by `terraform validate`, Checkov, Trivy and TFLint,
-  plus pytest for their Lambdas.
-- **Access Analyzer ran in the commercial partition only.** GovCloud was not
-  checked.
+  [PROOF.md](PROOF.md#not-covered-by-these-runs).
+- **`bedrock-cost-guardrails` cannot run in GovCloud.** AWS Budgets and Cost
+  Explorer have no GovCloud endpoint, so the module stops at plan time in
+  `aws-us-gov`. Deploy it in the paired commercial account. Whether
+  GovCloud Bedrock spend shows up there under the same service name is
+  unverified.
+- **No Bedrock model call completed in GovCloud.** Model access was not
+  enabled in the test account, so allowed calls reached Bedrock and stopped
+  at the missing model grant, after every policy had allowed them.
 - **`claude-apps-gateway` is a reference deployment** of a third-party
-  container. Nothing here tests the gateway itself.
+  container and was not deployed in GovCloud: the test organization's cost
+  guard denies its load balancer, NAT gateway and VPC endpoints. Its README
+  lists what is unverified there. Nothing here tests the gateway itself.

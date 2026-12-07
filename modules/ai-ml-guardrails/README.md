@@ -78,7 +78,9 @@ Before turning it on, search CloudTrail for Bedrock calls whose model ID
 starts with `global.`; those workloads are denied once it's on. With the
 core `region-restriction` bundle attached, global profiles are already
 denied, because Bedrock checks them with `aws:RequestedRegion` set to
-`unspecified`.
+`unspecified`. In GovCloud, a `region-restriction` bundle that allows only
+one GovCloud region also denies `us-gov.*` profiles, which route to both
+regions (seen live on 2026-12-07).
 
 `enable_restrict_bedrock_foundation_models` is off by default — turn it
 on only after populating `allowed_bedrock_model_patterns`, or you'll

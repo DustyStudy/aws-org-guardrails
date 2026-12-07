@@ -6,6 +6,56 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+GovCloud live test (2026-12-07): deployed in a GovCloud (US) organization
+and probed, 67 of 67 matched ([docs/PROOF.md](docs/PROOF.md#run-4-2026-12-07-govcloud)).
+IAM Access Analyzer: 0 blocking findings in `aws-us-gov`.
+
+### Upgrade notes
+
+- `bedrock-logging-enforcement`: the log bucket is now
+  `<name_prefix>-invocation-logs-<account>` (the old name was 64 characters
+  with the default prefix, so apply failed). A deployed copy would get a new
+  bucket; none is known to exist. `name_prefix` is limited to 34 characters.
+- `bedrock-cost-guardrails` now fails at plan time in `aws-us-gov`. Deploy
+  it in the paired commercial account.
+- `reserved_concurrent_executions` in the Lambda modules: `null` means no
+  reservation, and 0 is rejected.
+
+### Fixed
+
+- `permission-boundary` could not be planned in `aws-us-gov` or `aws-cn`:
+  the policies module checked its commercial default `allowed_regions`
+  against the partition. Found by the GovCloud proof stack's first plan.
+- `bedrock-logging-enforcement`: log bucket name over the 63-character S3
+  limit with the default prefix, in every partition.
+- `bedrock-cost-guardrails` and the Lambda module READMEs claimed they work
+  the same in GovCloud; Budgets and Cost Explorer have no GovCloud endpoint,
+  and the Lambda modules have not been deployed there.
+
+### Added
+
+- `proof/govcloud`: GovCloud live-proof stack. `proof/probe.py` and
+  `proof/run2/probe.py` take the region, protected role names and principal
+  mapping as options, and report errors that never reached a policy check
+  as not evaluated rather than not denied.
+- `ai-agent-iam-auditor`, `bedrock-logging-enforcement`,
+  `sagemaker-notebook-exposure`: `AWS_USE_FIPS_ENDPOINT=true` in `aws-us-gov`;
+  `reserved_concurrent_executions` input.
+- `claude-apps-gateway`: FIPS TLS policy on the load balancer in
+  `aws-us-gov`, the GovCloud RDS CA bundle in the Dockerfile notes; `iam_role_path` and
+  `permissions_boundary_arn` inputs; a GovCloud section in its README.
+- An `aws-us-gov` case in every module's `terraform test` suite, and AI/ML
+  SCP evaluation with GovCloud ARNs (`tests/test_ai_ml_govcloud.py`).
+- `examples/govcloud` now includes Identity Center permission sets with the
+  boundary.
+
+### Changed
+
+- Docs: GovCloud allows 10 SCPs per target and 10,240 characters per SCP
+  (read from Service Quotas). With both GovCloud regions allowed the
+  region bundle never fires; allowing one region denies `us-gov.*`
+  cross-region inference.
+
 ## [0.5.0] - 2026-12-01
 
 ### Upgrade notes

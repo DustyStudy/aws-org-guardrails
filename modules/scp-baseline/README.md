@@ -14,6 +14,10 @@ In GovCloud, `aws-us-gov` has only `us-gov-west-1` and `us-gov-east-1`, so
 List one region to restrict, or set `enable_region_restriction = false` to
 free an SCP slot. With one region listed, IAM, Organizations, STS and the
 other global services keep working in `us-gov-west-1`, where they sign.
+One region also denies Bedrock `us-gov.*` cross-region inference profiles,
+which route to both GovCloud regions (seen live on 2026-12-07: the deny is
+on the `us-gov-east-1` foundation-model ARN). Use in-region model IDs, or
+allow both regions, for accounts that call them.
 
 ## Inputs
 
