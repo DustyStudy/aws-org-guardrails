@@ -44,10 +44,23 @@ from collections.abc import Callable
 from pathlib import Path
 
 import boto3
+from botocore.config import Config
 from botocore.exceptions import ClientError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from probe import BOUNDARY, IDENTITY, NOT_DENIED, PROBE, REGIONS, SCP, UNNAMED_DENY, Probe, assume, classify
+from probe import (
+    BOUNDARY,
+    IDENTITY,
+    NOT_DENIED,
+    PROBE,
+    REGIONS,
+    SCP,
+    UNNAMED_DENY,
+    Probe,
+    assume,
+    classify,
+    refuse_existing,
+)
 
 USER = f"{PROBE}-user"
 ROLE = f"{PROBE}-sagemaker"
@@ -178,7 +191,9 @@ def build_probes(partition: str, account_id: str, role_arn: str, key_arn: str, s
             ]
         ),
         Probe(
-            "workload",
+            # In GovCloud the region bundle alone would deny the workload here
+            # (see above), so break-glass isolates the model allow-list.
+            "breakglass" if partition == "aws-us-gov" else "workload",
             "bedrock:InvokeModel, inference profile of a model off the allow-list",
             SCP,
             converse(models["denied_profile"]),
@@ -387,7 +402,9 @@ def identity_center_checks(management: boto3.Session, sandbox: boto3.Session, ou
 def sso_session(out: dict) -> boto3.Session:
     """Sign in to the sandbox account with the proof permission set."""
     region = out["identity_center_region"]
-    creds = boto3.client("sso", region_name=region).get_role_credentials(
+    # The SSO portal has no FIPS host in GovCloud, so ignore AWS_USE_FIPS_ENDPOINT here.
+    portal = boto3.client("sso", region_name=region, config=Config(use_fips_endpoint=False))
+    creds = portal.get_role_credentials(
         roleName=out["permission_set_name"], accountId=out["sandbox_account_id"], accessToken=sso_token(region)
     )["roleCredentials"]
     return boto3.Session(
@@ -463,6 +480,8 @@ def main() -> int:
     shares: dict[str, str] = {}
     key_arn = ""
 
+    # Before the try: its finally deletes these names.
+    refuse_existing(base, roles=[ROLE, f"{PROBE}-nob"], users=[USER])
     print("## Service control policies\n")
     try:
         role_arn, key_arn = create_sagemaker_fixtures(base)

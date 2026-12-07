@@ -86,9 +86,8 @@ data "aws_identitystore_user" "assignee" {
 }
 
 locals {
-  partition    = data.aws_partition.current.partition
-  account_id   = data.aws_caller_identity.sandbox.account_id
-  account_root = "arn:${local.partition}:iam::${local.account_id}:root"
+  partition  = data.aws_partition.current.partition
+  account_id = data.aws_caller_identity.sandbox.account_id
 
   permission_set_name = "guardrails-proof"
   # A role under a protected prefix, for the probe that tries to change it.
@@ -114,12 +113,21 @@ module "boundary" {
   }
 }
 
-data "aws_iam_policy_document" "trust_account" {
+# The role the probes run as (the exempt SSO admin). Trusting only it, not the
+# account root, stops the bounded app-deployer and the Identity Center session
+# from assuming the unbounded workload role while the stack exists.
+data "aws_iam_session_context" "runner" {
+  provider = aws.sandbox
+
+  arn = data.aws_caller_identity.sandbox.arn
+}
+
+data "aws_iam_policy_document" "trust_runner" {
   statement {
     actions = ["sts:AssumeRole"]
     principals {
       type        = "AWS"
-      identifiers = [local.account_root]
+      identifiers = [data.aws_iam_session_context.runner.issuer_arn]
     }
   }
 }
@@ -129,7 +137,7 @@ resource "aws_iam_role" "workload" {
   provider = aws.sandbox
 
   name                 = "guardrails-probe-workload"
-  assume_role_policy   = data.aws_iam_policy_document.trust_account.json
+  assume_role_policy   = data.aws_iam_policy_document.trust_runner.json
   max_session_duration = 3600
 }
 
@@ -147,7 +155,7 @@ resource "aws_iam_role" "app_deployer" {
 
   name                 = "app-deployer"
   path                 = "/workload/"
-  assume_role_policy   = data.aws_iam_policy_document.trust_account.json
+  assume_role_policy   = data.aws_iam_policy_document.trust_runner.json
   permissions_boundary = module.boundary.policy_arn
   max_session_duration = 3600
 }
@@ -165,7 +173,7 @@ resource "aws_iam_role" "protected" {
   provider = aws.sandbox
 
   name                 = local.protected_role_name
-  assume_role_policy   = data.aws_iam_policy_document.trust_account.json
+  assume_role_policy   = data.aws_iam_policy_document.trust_runner.json
   max_session_duration = 3600
 }
 

@@ -113,3 +113,26 @@ run "zero_reserved_concurrency_is_rejected" {
 
   expect_failures = [var.reserved_concurrent_executions]
 }
+
+run "short_prefix_keeps_the_original_bucket_name" {
+  command = plan
+
+  variables {
+    name_prefix = "ble"
+  }
+
+  assert {
+    condition     = aws_s3_bucket.bedrock_logs.bucket == "ble-bedrock-invocation-logs-123456789012"
+    error_message = "A prefix whose original bucket name fits must keep it, or upgrading replaces the bucket."
+  }
+}
+
+run "fractional_reserved_concurrency_is_rejected" {
+  command = plan
+
+  variables {
+    reserved_concurrent_executions = 1.5
+  }
+
+  expect_failures = [var.reserved_concurrent_executions]
+}

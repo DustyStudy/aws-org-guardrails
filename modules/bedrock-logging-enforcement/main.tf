@@ -118,7 +118,14 @@ resource "aws_s3_bucket" "bedrock_logs" {
   # versioning IS enabled, via the separate aws_s3_bucket_versioning
   # resource below; Checkov's split-resource detection doesn't reliably
   # associate it with this bucket.
-  bucket = "${var.name_prefix}-invocation-logs-${data.aws_caller_identity.current.account_id}"
+  # Keep the original name whenever it fits S3's 63 characters, so an existing
+  # bucket is not replaced; the shorter form only where it would not fit
+  # (the default prefix: 64 characters).
+  bucket = (
+    length("${var.name_prefix}-bedrock-invocation-logs-${data.aws_caller_identity.current.account_id}") <= 63
+    ? "${var.name_prefix}-bedrock-invocation-logs-${data.aws_caller_identity.current.account_id}"
+    : "${var.name_prefix}-invocation-logs-${data.aws_caller_identity.current.account_id}"
+  )
 }
 
 resource "aws_s3_bucket_notification" "bedrock_logs" {

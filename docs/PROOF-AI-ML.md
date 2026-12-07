@@ -3,7 +3,8 @@
 The `ai-ml-guardrails` SCPs were attached in real AWS organizations and
 probed with real Bedrock and SageMaker calls: in commercial AWS on
 2026-10-06 ([run 2](PROOF.md#run-2-2026-10-06-aiml-scps-newer-statements-and-identity-center)),
-and all seven in GovCloud on 2026-12-07, 28 of 28 probes matched
+and in GovCloud on 2026-12-07, where all seven were attached and five
+were exercised, every probe matching
 ([run 4](PROOF.md#run-4-2026-12-07-govcloud)). The other AI/ML modules have
 not been deployed in either partition; their evidence is offline: plan-time
 tests (each now includes an `aws-us-gov` run), Lambda unit tests, static
@@ -18,7 +19,7 @@ request.
 
 | Check | Result |
 |---|---|
-| `terraform test`, AI/ML modules | `ai-ml-guardrails` 28, `bedrock-logging-enforcement` 10, `ai-agent-iam-auditor` 6, `sagemaker-notebook-exposure` 6 + 7, `bedrock-cost-guardrails` 3, `claude-apps-gateway` 5: all passed |
+| `terraform test`, AI/ML modules | `ai-ml-guardrails` 28, `bedrock-logging-enforcement` 12, `ai-agent-iam-auditor` 6, `sagemaker-notebook-exposure` 6 + 7, `bedrock-cost-guardrails` 3, `claude-apps-gateway` 5: all passed |
 | pytest, the three Lambdas | 77 passed (auditor 46, logging enforcement 16, notebook exposure 15) |
 | pytest, AI/ML SCPs evaluated with `aws-us-gov` ARNs (`tests/test_ai_ml_govcloud.py`) | 16 passed |
 | IAM Access Analyzer `ValidatePolicy` (`SERVICE_CONTROL_POLICY`), the seven standalone SCPs | 0 findings each in `aws` and in `aws-us-gov` (GovCloud: 2026-12-07) |

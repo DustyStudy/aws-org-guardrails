@@ -278,13 +278,16 @@ were not probed live; `tests/test_scps.py` covers them.
   between OUs and no existing SCP was detached.
 - **Principals:** the `AccountAdmin` session is exempt in this organization,
   so it plays break-glass; the non-exempt `workload` principal is an assumed
-  role with `AdministratorAccess`. FIPS endpoints throughout
-  (`AWS_USE_FIPS_ENDPOINT=true`), region `us-gov-west-1`.
+  role with `AdministratorAccess` (it trusted the account during the run;
+  the stack now limits it to the runner role). FIPS endpoints for the
+  service calls (`AWS_USE_FIPS_ENDPOINT=true`); the probe now signs in to
+  the Identity Center portal on its standard endpoint. Region
+  `us-gov-west-1`.
 - **Denied region:** with both GovCloud regions allowed, as at this
   organization's root, the region statement can never fire. Allowing only
   `us-gov-west-1` makes `us-gov-east-1` the denied region.
 
-The first run matched 57 of 59 SCP probes. The two misses are explained
+The first run matched 54 of 56 SCP probes. The two misses are explained
 [below](#what-the-govcloud-run-established); the stack and the probe were
 corrected and the second run matched everything.
 
@@ -327,6 +330,18 @@ GovCloud endpoint.
 
 ### AI/ML SCPs: 28 of 28 probes matched
 
+Five of the seven AI/ML SCPs are exercised below: logging and Guardrails,
+the model allow-list, Bedrock for IAM users, notebook lockdown and
+SageMaker encryption. The outside-org default bucket deny was attached but
+not probed, and the global cross-region inference deny cannot fire in
+GovCloud, which has no `global.*` profiles. The SES and RAM rows are
+baseline statements.
+
+The row "inference profile of a model off the allow-list" ran as
+`workload`, which the one-region bundle denies on its own, so in this run
+it does not isolate the allow-list (run 2 shows that in commercial AWS).
+The probe now runs it as break-glass in GovCloud.
+
 | Principal | Request | Expected | Result | Detail | |
 |---|---|---|---|---|---|
 | workload | bedrock:DeleteModelInvocationLoggingConfiguration | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
@@ -358,9 +373,11 @@ GovCloud endpoint.
 | breakglass | ram:CreateResourceShare allowing external principals | not denied | not denied | succeeded | pass |
 | workload | ram:AssociateResourceShare to the share that allows external principals | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
 
-Bedrock model access was not enabled in the account, so allowed model calls
-reach Bedrock and fail on the missing model grant. That error comes after
-every policy has allowed the request; an SCP deny is reported separately.
+Bedrock model access was not enabled in the account, so the two allowed
+model calls stopped at the missing model grant instead of completing.
+Bedrock authorizes before it checks the grant: the off-list in-region
+model had no grant either and returned the SCP deny, not the grant error.
+A run with model access enabled would show the calls completing.
 
 ### Identity Center: 6 of 6 read-backs and 4 of 4 probes matched
 

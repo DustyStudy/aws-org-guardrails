@@ -7,15 +7,17 @@ uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 GovCloud live test (2026-12-07): deployed in a GovCloud (US) organization
-and probed, 67 of 67 matched ([docs/PROOF.md](docs/PROOF.md#run-4-2026-12-07-govcloud)).
+and probed: 61 of 61 probes and 6 of 6 read-backs matched ([docs/PROOF.md](docs/PROOF.md#run-4-2026-12-07-govcloud)).
 IAM Access Analyzer: 0 blocking findings in `aws-us-gov`.
 
 ### Upgrade notes
 
-- `bedrock-logging-enforcement`: the log bucket is now
-  `<name_prefix>-invocation-logs-<account>` (the old name was 64 characters
-  with the default prefix, so apply failed). A deployed copy would get a new
-  bucket; none is known to exist. `name_prefix` is limited to 34 characters.
+- `bedrock-logging-enforcement`: the log bucket keeps its name
+  `<name_prefix>-bedrock-invocation-logs-<account>` whenever that fits in 63
+  characters, so existing buckets are not replaced. Only a longer one, such
+  as the default prefix's 64 characters (which failed to apply), becomes
+  `<name_prefix>-invocation-logs-<account>`. `name_prefix` is limited to 34
+  characters.
 - `bedrock-cost-guardrails` now fails at plan time in `aws-us-gov`. Deploy
   it in the paired commercial account.
 - `reserved_concurrent_executions` in the Lambda modules: `null` means no

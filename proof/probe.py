@@ -51,7 +51,12 @@ PROTECTED = {"prefix": "security-", "role": "security-breakglass"}
 
 AUTH_ERRORS = {
     "AuthFailure",
+    "ExpiredToken",
+    "ExpiredTokenException",
+    "InvalidAccessKeyId",
     "InvalidClientTokenId",
+    "MissingAuthenticationToken",
+    "RequestExpired",
     "InvalidSignatureException",
     "SignatureDoesNotMatch",
     "UnrecognizedClientException",
@@ -81,7 +86,10 @@ def classify(session: boto3.Session, fn: Callable[[boto3.Session], object]) -> t
         if code == "DryRunOperation":
             return NOT_DENIED, "DryRunOperation (would succeed)"
         if "service control policy" in message:
-            return SCP, f"{code}: explicit deny in a service control policy"
+            # Newer messages name the SCP; keep its ID so a row shows which one denied.
+            scp_id = re.search(r"service_control_policy/(p-[0-9a-z]+)", message)
+            named = f" ({scp_id.group(1)})" if scp_id else ""
+            return SCP, f"{code}: explicit deny in a service control policy{named}"
         if "permissions boundary" in message:
             return BOUNDARY, f"{code}: denied by permissions boundary"
         if "explicit deny in an identity-based policy" in message:
@@ -94,7 +102,8 @@ def classify(session: boto3.Session, fn: Callable[[boto3.Session], object]) -> t
             return "not evaluated", f"{code}: {message[:120]}"
         if code == "AccessDeniedException" and "access to the model" in message:
             # Bedrock model access (entitlement) is not enabled in the account.
-            # The request got past every policy; only the model grant is missing.
+            # Bedrock authorizes before it checks the grant: in run 4 an SCP-denied
+            # model that also had no grant returned the SCP deny, not this error.
             return NOT_DENIED, f"{code}: model access not enabled (passed the policies)"
         if code in ("AccessDenied", "AccessDeniedException"):
             return UNNAMED_DENY, f"{code}: {message[:120]}"
@@ -132,6 +141,19 @@ def trust_policy(account_id: str) -> str:
             ],
         }
     )
+
+
+def refuse_existing(session: boto3.Session, roles: list[str] = (), users: list[str] = ()) -> None:
+    """Stop before any probe if a name the probes create (and later delete) is already taken."""
+    iam = session.client("iam")
+    taken = []
+    for kind, names, get in (("role", roles, iam.get_role), ("user", users, iam.get_user)):
+        for name in names:
+            with contextlib.suppress(iam.exceptions.NoSuchEntityException):
+                get(**{f"{kind.capitalize()}Name": name})
+                taken.append(f"{kind} {name}")
+    if taken:
+        sys.exit(f"refusing to run: {', '.join(taken)} already exist(s), and cleanup would delete it")
 
 
 def delete_role_if_exists(name: str) -> Callable[[boto3.Session], None]:
@@ -445,6 +467,7 @@ def main() -> int:
         "app-deployer": assume(base, args.app_deployer_role),
     }
 
+    refuse_existing(base, roles=[f"{PROTECTED['prefix']}{PROBE}", f"{PROBE}-ok", f"{PROBE}-nob", f"{PROBE}-path"])
     instance_id = launch_instance(base, ami) if args.launch_instance else None
     rows, failures = [], 0
     try:

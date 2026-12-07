@@ -22,16 +22,16 @@ deployment tests ran in commercial AWS and in a GovCloud (US) organization.
   against requests such as "a workload role calls `cloudtrail:StopLogging`"
   and asserts the outcome. Plan-time `terraform test` covers inputs,
   AWS limits and wiring.
-- **Result:** 540 Python tests (policy behavior, the evaluator's own
-  semantics, the AI/ML Lambdas and the validation script) and 140 `terraform test`
+- **Result:** 541 Python tests (policy behavior, the evaluator's own
+  semantics, the AI/ML Lambdas and the validation script) and 142 `terraform test`
   runs across all eleven modules, each module with an `aws-us-gov` case.
   IAM Access Analyzer reports no blocking findings on the default and
   all-options renders in both the commercial and GovCloud partitions
   ([latest results](#latest-test-results)). [Deployed to a real commercial
   organization and probed with 62 live probes over two runs](docs/PROOF.md),
   all matching, after the first run exposed two defects the static checks
-  missed. [Deployed again in a GovCloud organization and probed with 67 live
-  probes](docs/PROOF.md#run-4-2026-12-07-govcloud), all matching, after the
+  missed. [Deployed again in a GovCloud organization and probed with 61 live
+  probes and 6 read-backs](docs/PROOF.md#run-4-2026-12-07-govcloud), all matching, after the
   GovCloud test found a module that could not be planned in `aws-us-gov`
   and an AWS behavior worth knowing: a one-region region restriction
   denies `us-gov.*` cross-region inference. The module tests run against the
@@ -210,12 +210,12 @@ Windows 11, Terraform 1.16.6. The v0.5.0 release evidence is in
 | Check | Result |
 |---|---|
 | `terraform fmt`, `terraform validate` (14 roots plus `proof/govcloud`) | pass |
-| `terraform test` (mocked providers), every module with an `aws-us-gov` case; CI runs 1.9.8 and 1.16.4 | 140 of 140 |
+| `terraform test` (mocked providers), every module with an `aws-us-gov` case; CI runs 1.9.8 and 1.16.4 | 142 of 142 |
 | `ruff check`, `ruff format --check` | pass |
-| `pytest` (boto3 mocked) | 540 passed |
+| `pytest` (boto3 mocked) | 541 passed |
 | Checkov, Trivy, Gitleaks, zizmor, CodeQL, TFLint (AWS ruleset on every module) | run in CI on the pull request |
 | IAM Access Analyzer `ValidatePolicy`, default and all-options renders plus the standalone AI/ML SCPs | 0 blocking findings in `aws` (2026-12-01) and in `aws-us-gov` (2026-12-07) |
-| Live probes in a GovCloud organization: baseline SCPs, region bundle, boundary, all seven AI/ML SCPs, Identity Center | 67 of 67 matched ([run 4](docs/PROOF.md#run-4-2026-12-07-govcloud)); stack destroyed afterwards |
+| Live probes in a GovCloud organization: baseline SCPs, region bundle, boundary, five of the seven AI/ML SCPs, Identity Center | 61 of 61 probes and 6 of 6 read-backs matched ([run 4](docs/PROOF.md#run-4-2026-12-07-govcloud)); stack destroyed afterwards |
 | Live delivery of the failure alarms | not run: the detective modules were not deployed |
 
 Access Analyzer ran read-only and created nothing. The live probes ran

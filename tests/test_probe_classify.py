@@ -27,6 +27,7 @@ def _raise(code: str, message: str):
         # Never reached a policy check: must not count as "not denied".
         ("InvalidClientTokenId", "The security token included in the request is invalid.", "not evaluated"),
         ("UnrecognizedClientException", "The security token included in the request is invalid.", "not evaluated"),
+        ("ExpiredToken", "The security token included in the request is expired", "not evaluated"),
     ],
 )
 def test_classify(code: str, message: str, expected: str) -> None:

@@ -43,7 +43,7 @@ variable "reserved_concurrent_executions" {
   nullable    = true
   validation {
     # 0 would throttle every invocation, so the Lambda would never run.
-    condition     = var.reserved_concurrent_executions == null ? true : var.reserved_concurrent_executions >= 1
-    error_message = "reserved_concurrent_executions must be null (no reservation) or at least 1."
+    condition     = var.reserved_concurrent_executions == null ? true : (var.reserved_concurrent_executions >= 1 && floor(var.reserved_concurrent_executions) == var.reserved_concurrent_executions)
+    error_message = "reserved_concurrent_executions must be null (no reservation) or a whole number of at least 1."
   }
 }
