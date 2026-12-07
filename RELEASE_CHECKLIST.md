@@ -40,8 +40,8 @@ on Windows 11, Terraform 1.16.6.
 | 9 | IAM Access Analyzer, `aws-us-gov` | 0 blocking | PASS | 2026-12-07, us-gov-west-1; see v0.5.0 row 11 |
 | 10 | Live probes in GovCloud | as documented | PASS | run 4: 61 of 61 probes, 6 of 6 read-backs ([docs/PROOF.md](docs/PROOF.md#run-4-2026-12-07-govcloud)); stack destroyed |
 | 11 | Live delivery of the failure alarms; Lambda modules in GovCloud | as documented | NOT RUN | detective modules not deployed; README says so |
-| 12 | CI green on the release PR | all green | OPEN | |
-| 13 | Merge, tag `v0.6.0`, GitHub release | released | OPEN | needs the owner's go |
+| 12 | CI green on the release PR | all green | PASS | PR 68 head `9620f12`: every check green |
+| 13 | Merge, tag `v0.6.0`, GitHub release | released | PASS | owner approved 2026-12-07. PR 68 squash-merged as `97e1242`; Security Scan and CodeQL green on it; tag `v0.6.0` on `97e1242`, [GitHub release](https://github.com/DustyStudy/aws-org-guardrails/releases/tag/v0.6.0) published 2026-12-07 15:59 UTC |
 
 ### Residual risks carried forward
 
