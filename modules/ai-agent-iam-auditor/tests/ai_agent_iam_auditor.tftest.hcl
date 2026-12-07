@@ -149,3 +149,64 @@ run "failure_alarms_can_deliver_to_encrypted_topic" {
     error_message = "The topic policy must let exactly the DLQ and errors alarms publish as CloudWatch."
   }
 }
+
+# Renders the partition- and region-built strings for aws-us-gov. The
+# resource mocks above stay arn:aws, so only data-source-built ARNs are checked.
+run "renders_for_govcloud" {
+  command = apply
+
+  override_data {
+    target = data.aws_partition.current
+    values = { partition = "aws-us-gov" }
+  }
+
+  override_data {
+    target = data.aws_region.current
+    values = { region = "us-gov-west-1" }
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_kms_key.log_encryption.policy).Statement :
+      try(s.Principal.Service, "") == "logs.us-gov-west-1.amazonaws.com" &&
+      startswith(try(s.Condition.ArnLike["kms:EncryptionContext:aws:logs:arn"], ""), "arn:aws-us-gov:logs:us-gov-west-1:")
+    ])
+    error_message = "The KMS key must let the us-gov-west-1 Logs principal use it for an aws-us-gov log group."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_kms_key.log_encryption.policy).Statement :
+      startswith(try(s.Principal.AWS, ""), "arn:aws-us-gov:iam::")
+    ])
+    error_message = "The key's root principal must use the aws-us-gov partition."
+  }
+
+  # The role/*, policy/* and function:* ARNs: 4 resources, all built from the data sources.
+  assert {
+    condition = [
+      for r in flatten([for s in jsondecode(aws_iam_role_policy.lambda_exec.policy).Statement : s.Resource]) :
+      startswith(r, "arn:aws-us-gov:") if can(regex(":(iam|lambda):", r))
+    ] == [true, true, true, true]
+    error_message = "The IAM and Lambda read ARNs must use the aws-us-gov partition."
+  }
+
+  assert {
+    condition     = aws_lambda_function.audit.environment[0].variables["AWS_USE_FIPS_ENDPOINT"] == "true"
+    error_message = "In GovCloud the Lambda's AWS SDK must use FIPS endpoints."
+  }
+}
+
+run "commercial_does_not_force_fips" {
+  command = plan
+
+  override_data {
+    target = data.aws_partition.current
+    values = { partition = "aws" }
+  }
+
+  assert {
+    condition     = aws_lambda_function.audit.environment[0].variables["AWS_USE_FIPS_ENDPOINT"] == "false"
+    error_message = "Outside GovCloud the Lambda must keep the default endpoints."
+  }
+}

@@ -118,7 +118,15 @@ resource "aws_s3_bucket" "bedrock_logs" {
   # versioning IS enabled, via the separate aws_s3_bucket_versioning
   # resource below; Checkov's split-resource detection doesn't reliably
   # associate it with this bucket.
-  bucket = "${var.name_prefix}-bedrock-invocation-logs-${data.aws_caller_identity.current.account_id}"
+  # Keep the original name whenever it fits S3's 63 characters, so an existing
+  # bucket is not replaced; the shorter form only where it would not fit
+  # (the default prefix: 64 characters).
+  bucket = (
+    length("${var.name_prefix}-bedrock-invocation-logs-${data.aws_caller_identity.current.account_id}") <= 63
+    ? "${var.name_prefix}-bedrock-invocation-logs-${data.aws_caller_identity.current.account_id}"
+    # "-inv-logs-", not "-invocation-logs-": prefix "x-bedrock" must not reproduce prefix "x"'s legacy name.
+    : "${var.name_prefix}-inv-logs-${data.aws_caller_identity.current.account_id}"
+  )
 }
 
 resource "aws_s3_bucket_notification" "bedrock_logs" {
@@ -318,7 +326,7 @@ resource "aws_lambda_function" "enforcement" {
   runtime                        = "python3.12"
   timeout                        = 30
   memory_size                    = 128
-  reserved_concurrent_executions = 2
+  reserved_concurrent_executions = var.reserved_concurrent_executions
   filename                       = data.archive_file.lambda_zip.output_path
   source_code_hash               = data.archive_file.lambda_zip.output_base64sha256
   kms_key_arn                    = aws_kms_key.log_encryption.arn
@@ -341,6 +349,8 @@ resource "aws_lambda_function" "enforcement" {
       LOG_TEXT             = tostring(var.log_text_data)
       LOG_IMAGE            = tostring(var.log_image_data)
       LOG_EMBEDDING        = tostring(var.log_embedding_data)
+      # boto3 reads this; the provider's use_fips_endpoint does not reach the Lambda's own SDK calls.
+      AWS_USE_FIPS_ENDPOINT = data.aws_partition.current.partition == "aws-us-gov" ? "true" : "false"
     }
   }
 

@@ -42,7 +42,42 @@ NOT_DENIED = "not denied"
 UNNAMED_DENY = "denied, type not named"
 PROBE = "guardrails-probe"
 
+# Regions the probes use. main() overrides them for a GovCloud run, where the
+# allowed set and the denied region all sit in aws-us-gov.
+REGIONS = {"home": "us-east-1", "second": "us-east-2", "denied": "eu-west-1"}
+# A protected role name prefix and an existing role under it. main()
+# overrides them for an organization with other names.
+PROTECTED = {"prefix": "security-", "role": "security-breakglass"}
+
+AUTH_ERRORS = {
+    "AuthFailure",
+    "ExpiredToken",
+    "ExpiredTokenException",
+    "InvalidAccessKeyId",
+    "InvalidClientTokenId",
+    "MissingAuthenticationToken",
+    "RequestExpired",
+    "InvalidSignatureException",
+    "SignatureDoesNotMatch",
+    "UnrecognizedClientException",
+}
+
+# The service failed or throttled the call, so the policy outcome is unknown.
+TRANSIENT_ERRORS = {
+    "InternalError",
+    "InternalFailure",
+    "InternalServerError",
+    "InternalServerException",
+    "ServiceUnavailable",
+    "ServiceUnavailableException",
+    "Throttling",
+    "ThrottlingException",
+    "TooManyRequestsException",
+    "RequestLimitExceeded",
+}
+
 # Statement IDs in the SCP bundles that EC2 requests can match.
+
 SCP_SIDS = {"RequireImdsV2OnLaunch", "DenyImdsDowngrade", "ProtectEbsDefaultEncryption", "DenyOutsideAllowedRegions"}
 
 
@@ -65,13 +100,28 @@ def classify(session: boto3.Session, fn: Callable[[boto3.Session], object]) -> t
         if code == "DryRunOperation":
             return NOT_DENIED, "DryRunOperation (would succeed)"
         if "service control policy" in message:
-            return SCP, f"{code}: explicit deny in a service control policy"
+            # Newer messages name the SCP; keep its ID so a row shows which one denied.
+            scp_id = re.search(r"service_control_policy/(p-[0-9a-z]+)", message)
+            named = f" ({scp_id.group(1)})" if scp_id else ""
+            return SCP, f"{code}: explicit deny in a service control policy{named}"
         if "permissions boundary" in message:
             return BOUNDARY, f"{code}: denied by permissions boundary"
         if "explicit deny in an identity-based policy" in message:
             return IDENTITY, f"{code}: explicit deny in an identity-based policy"
         if code == "UnauthorizedOperation" and "Encoded authorization failure message" in message:
             return decode_ec2(session, message)
+        if code in AUTH_ERRORS:
+            # The request never reached the policy check (wrong partition or
+            # region, bad signature), so it proves nothing either way.
+            return "not evaluated", f"{code}: {message[:120]}"
+        if code == "AccessDeniedException" and "access to the model" in message:
+            # Bedrock model access (entitlement) is not enabled in the account.
+            # Bedrock authorizes before it checks the grant: in run 4 an SCP-denied
+            # model that also had no grant returned the SCP deny, not this error.
+            return NOT_DENIED, f"{code}: model access not enabled (passed the policies)"
+        if code in TRANSIENT_ERRORS:
+            # Throttled or failed inside AWS: the outcome is unknown, so it must not count as allowed.
+            return "not evaluated", f"{code}: {message[:120]}"
         if code in ("AccessDenied", "AccessDeniedException"):
             return UNNAMED_DENY, f"{code}: {message[:120]}"
         return NOT_DENIED, f"{code} (reached the service; not denied by policy)"
@@ -94,7 +144,7 @@ def assume(base: boto3.Session, role_arn: str) -> boto3.Session:
         aws_access_key_id=creds["AccessKeyId"],
         aws_secret_access_key=creds["SecretAccessKey"],
         aws_session_token=creds["SessionToken"],
-        region_name="us-east-1",
+        region_name=REGIONS["home"],
     )
 
 
@@ -110,6 +160,19 @@ def trust_policy(account_id: str) -> str:
     )
 
 
+def refuse_existing(session: boto3.Session, roles: list[str] = (), users: list[str] = ()) -> None:
+    """Stop before any probe if a name the probes create (and later delete) is already taken."""
+    iam = session.client("iam")
+    taken = []
+    for kind, names, get in (("role", roles, iam.get_role), ("user", users, iam.get_user)):
+        for name in names:
+            with contextlib.suppress(iam.exceptions.NoSuchEntityException):
+                get(**{f"{kind.capitalize()}Name": name})
+                taken.append(f"{kind} {name}")
+    if taken:
+        sys.exit(f"refusing to run: {', '.join(taken)} already exist(s), and cleanup would delete it")
+
+
 def delete_role_if_exists(name: str) -> Callable[[boto3.Session], None]:
     def cleanup(session: boto3.Session) -> None:
         with contextlib.suppress(ClientError):
@@ -121,7 +184,7 @@ def delete_role_if_exists(name: str) -> Callable[[boto3.Session], None]:
 def build_probes(
     account_id: str, boundary_arn: str, ami: str, instance_id: str | None, instance_protection: bool = False
 ) -> list[Probe]:
-    ec2 = lambda s, region="us-east-1": s.client("ec2", region_name=region)  # noqa: E731
+    ec2 = lambda s, region=None: s.client("ec2", region_name=region or REGIONS["home"])  # noqa: E731
 
     def run_instances(tokens: str) -> Callable[[boto3.Session], object]:
         return lambda s: ec2(s).run_instances(
@@ -176,26 +239,33 @@ def build_probes(
         ),
         Probe(
             "workload",
-            "iam:CreateRole security-* (exempt-looking name)",
+            f"iam:CreateRole {PROTECTED['prefix']}* (exempt-looking name)",
             SCP,
             lambda s: s.client("iam").create_role(
-                RoleName=f"security-{PROBE}", AssumeRolePolicyDocument=trust_policy(account_id)
+                RoleName=f"{PROTECTED['prefix']}{PROBE}", AssumeRolePolicyDocument=trust_policy(account_id)
             ),
-            cleanup=delete_role_if_exists(f"security-{PROBE}"),
+            cleanup=delete_role_if_exists(f"{PROTECTED['prefix']}{PROBE}"),
         ),
         Probe(
             "workload",
-            "iam:UpdateAssumeRolePolicy on security-breakglass",
+            f"iam:UpdateAssumeRolePolicy on {PROTECTED['role']}",
             SCP,
             lambda s: s.client("iam").update_assume_role_policy(
-                RoleName="security-breakglass", PolicyDocument=trust_policy(account_id)
+                RoleName=PROTECTED["role"], PolicyDocument=trust_policy(account_id)
             ),
         ),
-        Probe(
-            "workload",
-            "account:EnableRegion",
-            SCP,
-            lambda s: s.client("account").enable_region(RegionName="xx-probe-1"),
+        # The Account Management API has no GovCloud endpoint.
+        *(
+            []
+            if REGIONS["home"].startswith("us-gov-")
+            else [
+                Probe(
+                    "workload",
+                    "account:EnableRegion",
+                    SCP,
+                    lambda s: s.client("account").enable_region(RegionName="xx-probe-1"),
+                )
+            ]
         ),
         # --- SCP: data and compute
         Probe("workload", "ec2:RunInstances without IMDSv2", SCP, run_instances("optional")),
@@ -227,27 +297,38 @@ def build_probes(
             ),
         ),
         # --- SCP: regions
-        Probe("workload", "ec2:DescribeInstances in us-east-1", NOT_DENIED, lambda s: ec2(s).describe_instances()),
         Probe(
-            "workload",
-            "ec2:DescribeInstances in us-east-2",
-            NOT_DENIED,
-            lambda s: ec2(s, "us-east-2").describe_instances(),
+            "workload", f"ec2:DescribeInstances in {REGIONS['home']}", NOT_DENIED, lambda s: ec2(s).describe_instances()
+        ),
+        *(
+            [
+                Probe(
+                    "workload",
+                    f"ec2:DescribeInstances in {REGIONS['second']}",
+                    NOT_DENIED,
+                    lambda s: ec2(s, REGIONS["second"]).describe_instances(),
+                )
+            ]
+            if REGIONS["second"]
+            else []
         ),
         Probe(
-            "workload", "ec2:DescribeInstances in eu-west-1", SCP, lambda s: ec2(s, "eu-west-1").describe_instances()
+            "workload",
+            f"ec2:DescribeInstances in {REGIONS['denied']}",
+            SCP,
+            lambda s: ec2(s, REGIONS["denied"]).describe_instances(),
         ),
         Probe(
             "workload",
-            "iam:ListRoles via eu-west-1 (global service)",
+            f"iam:ListRoles via {REGIONS['denied']} (global service)",
             NOT_DENIED,
-            lambda s: s.client("iam", region_name="eu-west-1").list_roles(MaxItems=1),
+            lambda s: s.client("iam", region_name=REGIONS["denied"]).list_roles(MaxItems=1),
         ),
         Probe(
             "breakglass",
-            "ec2:DescribeInstances in eu-west-1",
+            f"ec2:DescribeInstances in {REGIONS['denied']}",
             NOT_DENIED,
-            lambda s: ec2(s, "eu-west-1").describe_instances(),
+            lambda s: ec2(s, REGIONS["denied"]).describe_instances(),
         ),
         # --- Permissions boundary (app-deployer: AdministratorAccess + boundary)
         Probe(
@@ -362,7 +443,15 @@ def launch_instance(session: boto3.Session, ami: str) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--profile", required=True)
-    parser.add_argument("--breakglass-role", required=True)
+    parser.add_argument("--breakglass-role", help="exempt role to assume; omit when --profile is itself exempt")
+    parser.add_argument(
+        "--workload-role", help="non-exempt role to assume as 'workload'; omit when --profile is not exempt"
+    )
+    parser.add_argument("--protected-prefix", default=PROTECTED["prefix"], help="a protected role name prefix")
+    parser.add_argument("--protected-role", default=PROTECTED["role"], help="an existing role under that prefix")
+    parser.add_argument("--region", default=REGIONS["home"], help="allowed region the probes run in")
+    parser.add_argument("--second-region", default=REGIONS["second"], help="another allowed region; empty to skip")
+    parser.add_argument("--denied-region", default=REGIONS["denied"], help="a region the SCPs deny")
     parser.add_argument("--app-deployer-role", required=True)
     parser.add_argument("--boundary-policy", required=True)
     parser.add_argument(
@@ -377,18 +466,25 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    base = boto3.Session(profile_name=args.profile, region_name="us-east-1")
+    if bool(args.breakglass_role) == bool(args.workload_role):
+        parser.error("give exactly one of --breakglass-role and --workload-role")
+    REGIONS.update(home=args.region, second=args.second_region, denied=args.denied_region)
+    PROTECTED.update(prefix=args.protected_prefix, role=args.protected_role)
+    base = boto3.Session(profile_name=args.profile, region_name=REGIONS["home"])
     account_id = base.client("sts").get_caller_identity()["Account"]
     ami = base.client("ssm").get_parameter(
         Name="/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
     )["Parameter"]["Value"]
 
     sessions = {
-        "workload": base,
-        "breakglass": assume(base, args.breakglass_role),
+        # GovCloud run: the SSO admin profile is exempt, so it is break-glass
+        # and the non-exempt workload principal is an assumed role.
+        "workload": assume(base, args.workload_role) if args.workload_role else base,
+        "breakglass": assume(base, args.breakglass_role) if args.breakglass_role else base,
         "app-deployer": assume(base, args.app_deployer_role),
     }
 
+    refuse_existing(base, roles=[f"{PROTECTED['prefix']}{PROBE}", f"{PROBE}-ok", f"{PROBE}-nob", f"{PROBE}-path"])
     instance_id = launch_instance(base, ami) if args.launch_instance else None
     rows, failures = [], 0
     try:

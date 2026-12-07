@@ -6,6 +6,16 @@ mock_provider "aws" {
   }
 }
 
+mock_provider "aws" {
+  alias = "govcloud"
+
+  mock_data "aws_partition" {
+    defaults = {
+      partition = "aws-us-gov"
+    }
+  }
+}
+
 run "creates_the_boundary_policy" {
   command = plan
 
@@ -63,5 +73,26 @@ run "service_linked_roles_follow_the_input" {
       if s.Sid == "AllowServiceLinkedRoles"
     ]) == ["arn:aws:iam::*:role/aws-service-role/ecs.amazonaws.com/*"]
     error_message = "Service-linked role creation must be scoped to the listed services."
+  }
+}
+
+# The policies module checks allowed_regions against the partition. The
+# boundary leaves allowed_regions at its commercial default, so this run
+# fails if the region bundle is not switched off.
+run "plans_in_govcloud" {
+  command = plan
+
+  providers = {
+    aws = aws.govcloud
+  }
+
+  assert {
+    condition     = strcontains(aws_iam_policy.boundary.policy, "arn:aws-us-gov:iam::")
+    error_message = "The boundary must use the aws-us-gov partition in GovCloud."
+  }
+
+  assert {
+    condition     = !strcontains(aws_iam_policy.boundary.policy, "arn:aws:")
+    error_message = "No commercial ARN may appear in the GovCloud boundary."
   }
 }

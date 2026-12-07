@@ -67,6 +67,8 @@ module "policies" {
 
   partition             = var.partition
   exempt_principal_arns = var.exempt_principal_arns
+  # Only the exception SCP is used; the region bundle is not rendered.
+  enable_region_restriction = false
 
   # The module only accepts an exempt role under a protected prefix, because
   # anyone who can create a role with an exempt name inherits the exemption.

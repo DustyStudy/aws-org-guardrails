@@ -450,3 +450,38 @@ run "standalone_json_matches_module" {
     error_message = "A file in policies/ai-ml-guardrails/ differs from the policy the module renders."
   }
 }
+
+# GovCloud exemption ARNs (aws-us-gov partition) must pass validation and
+# render unchanged; every resource ARN the module builds uses arn:*.
+run "govcloud_exemption_arns_render" {
+  command = plan
+
+  variables {
+    enable_restrict_bedrock_foundation_models         = true
+    enable_deny_bedrock_long_term_credentials         = true
+    enable_deny_sagemaker_default_bucket_outside_org  = true
+    enable_deny_bedrock_global_cross_region_inference = true
+    allowed_bedrock_model_patterns                    = ["anthropic.claude*", "amazon.titan*"]
+    bedrock_iam_user_exempt_principal_arns            = ["arn:aws-us-gov:iam::*:user/legacy-bedrock-*"]
+    bedrock_logging_admin_role_arns                   = ["arn:aws-us-gov:iam::*:role/govcloud-org-bedrock-logging"]
+  }
+
+  assert {
+    condition = jsondecode(aws_organizations_policy.this["deny-bedrock-long-term-credentials"].content).Statement[0].Condition.ArnNotLike == {
+      "aws:PrincipalArn" = ["arn:aws-us-gov:iam::*:user/legacy-bedrock-*"]
+    }
+    error_message = "A GovCloud IAM user exemption must render as given."
+  }
+
+  assert {
+    condition = jsondecode(aws_organizations_policy.this["deny-disable-bedrock-logging-and-guardrails"].content).Statement[2].Condition.ArnNotLike == {
+      "aws:PrincipalArn" = ["arn:aws-us-gov:iam::*:role/govcloud-org-bedrock-logging"]
+    }
+    error_message = "A GovCloud logging admin role must render as given."
+  }
+
+  assert {
+    condition     = !anytrue([for p in aws_organizations_policy.this : strcontains(p.content, "arn:aws:")])
+    error_message = "No rendered AI/ML policy may hard-code the commercial partition."
+  }
+}

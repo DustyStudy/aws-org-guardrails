@@ -158,7 +158,7 @@ resource "aws_lambda_function" "remediate" {
   runtime                        = "python3.12"
   timeout                        = 60
   memory_size                    = 128
-  reserved_concurrent_executions = 5
+  reserved_concurrent_executions = var.reserved_concurrent_executions
   filename                       = data.archive_file.lambda_zip.output_path
   source_code_hash               = data.archive_file.lambda_zip.output_base64sha256
   kms_key_arn                    = aws_kms_key.log_encryption.arn
@@ -176,6 +176,8 @@ resource "aws_lambda_function" "remediate" {
     variables = {
       SNS_TOPIC_ARN = aws_sns_topic.remediation.arn
       AUTO_RESTART  = tostring(var.auto_restart)
+      # botocore reads this: GovCloud calls go to the FIPS endpoints.
+      AWS_USE_FIPS_ENDPOINT = data.aws_partition.current.partition == "aws-us-gov" ? "true" : "false"
     }
   }
 

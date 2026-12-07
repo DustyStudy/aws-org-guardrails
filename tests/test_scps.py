@@ -713,10 +713,35 @@ def test_breakglass_can_work_in_any_region(commercial):
     assert decide(commercial, req("ec2:RunInstances", BREAKGLASS, region="eu-west-1")) is Decision.ALLOW
 
 
-def test_govcloud_render_allows_only_govcloud_regions(govcloud):
+@pytest.fixture(scope="module")
+def govcloud_east_only():
+    from guardrails_tools.render import render
+
+    return render(partition="aws-us-gov", allowed_regions=["us-gov-east-1"])
+
+
+@pytest.mark.parametrize(
+    ("action", "region", "expected"),
+    [
+        # aws-us-gov has only two regions and GovCloud credentials cannot call
+        # commercial ones, so the only real deny is the other us-gov region.
+        ("ec2:RunInstances", "us-gov-east-1", Decision.ALLOW),
+        ("ec2:RunInstances", "us-gov-west-1", Decision.EXPLICIT_DENY),
+        # Global services sign in us-gov-west-1 and must keep working.
+        ("iam:ListRoles", "us-gov-west-1", Decision.ALLOW),
+        ("organizations:DescribeOrganization", "us-gov-west-1", Decision.ALLOW),
+        ("sts:GetCallerIdentity", "us-gov-west-1", Decision.ALLOW),
+    ],
+)
+def test_govcloud_single_region_render(govcloud_east_only, action, region, expected):
     principal = f"arn:aws-us-gov:iam::{ACCOUNT}:role/app-deployer"
-    assert decide(govcloud, req("ec2:RunInstances", principal, region="us-gov-west-1")) is Decision.ALLOW
-    assert decide(govcloud, req("ec2:RunInstances", principal, region="us-east-1")) is Decision.EXPLICIT_DENY
+    assert decide(govcloud_east_only, req(action, principal, region=region)) is expected
+
+
+def test_govcloud_render_with_both_regions_denies_no_govcloud_region(govcloud):
+    principal = f"arn:aws-us-gov:iam::{ACCOUNT}:role/app-deployer"
+    for region in ("us-gov-west-1", "us-gov-east-1"):
+        assert decide(govcloud, req("ec2:RunInstances", principal, region=region)) is Decision.ALLOW
 
 
 def test_china_render_allows_only_china_regions():

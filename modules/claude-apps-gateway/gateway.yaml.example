@@ -53,7 +53,8 @@ store:
 upstreams:
   - provider: bedrock
     # Must match the region you deployed the Terraform
-    # module in, so the task role's IAM policy ARNs cover it.
+    # module in, so the task role's IAM policy ARNs cover it
+    # (e.g. us-east-1, or us-gov-west-1 in AWS GovCloud).
     region: REPLACE_ME_us-east-1
     auth: {} # AWS default credential chain: the ECS task role
 
@@ -62,6 +63,10 @@ upstreams:
 # false and add a `models:` block if you want to expose only specific
 # models, or need non-US inference-profile IDs - see
 # https://code.claude.com/docs/en/claude-apps-gateway-config#models
+# AWS GovCloud (us-gov-west-1/us-gov-east-1) has no us.anthropic.*
+# profiles - its profiles are us-gov.anthropic.* - so there set this to
+# false and list those IDs in models:, after checking them with
+# `aws bedrock list-inference-profiles --region us-gov-west-1`.
 auto_include_builtin_models: true
 
 # Uncomment and adapt once you're past the minimal working config:

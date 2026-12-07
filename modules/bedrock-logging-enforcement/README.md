@@ -29,20 +29,25 @@ module "bedrock_logging_enforcement" {
 ```
 
 Requires `hashicorp/aws` 6.x (`>= 6.0, < 7.0`) and the `hashicorp/archive` provider.
-Works the same in GovCloud — check Bedrock's availability in your target
-GovCloud region first.
+Partition-aware (ARNs use `aws_partition`); not yet deployed in GovCloud or
+commercial, see [docs/PROOF-AI-ML.md](../../docs/PROOF-AI-ML.md). In
+`aws-us-gov` the Lambda sets `AWS_USE_FIPS_ENDPOINT=true`, so boto3 calls
+the FIPS Bedrock endpoint (`bedrock-fips.<region>.amazonaws.com`). Model
+invocation logging is per Region, so deploy one instance per Region where
+Bedrock is used.
 
 ## Inputs
 
 | Name | Description | Default |
 |---|---|---|
-| `name_prefix` | Prefix for all resource names | `bedrock-logging-enforcement` |
+| `name_prefix` | Prefix for all resource names (34 characters or fewer, so the bucket name fits in 63) | `bedrock-logging-enforcement` |
 | `notification_email` | Email to subscribe to the SNS topic (optional) | `""` |
 | `schedule_expression` | EventBridge schedule | `rate(1 day)` |
 | `log_text_data` | Log text prompts/completions | `true` |
 | `log_image_data` | Log image inputs/outputs (can be large) | `false` |
 | `log_embedding_data` | Log embedding inputs | `false` |
 | `code_signing_config_arn` | ARN of an existing code-signing config (optional) | `null` |
+| `reserved_concurrent_executions` | Reserved concurrency for the Lambda; `null` for none, for accounts with a low concurrency quota | `2` |
 
 ## Failure alerts
 
@@ -66,6 +71,22 @@ After fixing the cause, inspect and purge the DLQ so its alarm resets.
 Both alarms publish to the same topic, so if the topic itself is broken
 (deleted, its key disabled, or its policy changed) neither can deliver.
 Check the alarm state in the CloudWatch console if alerts go quiet.
+
+## Teardown
+
+The Lambda, not Terraform, writes the account's logging configuration, so
+a destroy alone would leave it pointing at deleted resources, and the
+versioned log bucket has no `force_destroy`. In order:
+
+1. If `ai-ml-guardrails`' `deny-disable-bedrock-logging-and-guardrails` SCP
+   covers the account, detach it first. Its deny on
+   `DeleteModelInvocationLoggingConfiguration` has no principal exemption
+   (`bedrock_logging_admin_role_arns` covers only the Put).
+2. `aws bedrock delete-model-invocation-logging-configuration --region <region>`
+3. Delete every object version and delete marker in the log bucket
+   (`aws s3api list-object-versions`, then `aws s3api delete-objects`).
+4. Destroy the module with Terraform (plan the destroy first).
+5. Reattach the SCP.
 
 ## Outputs
 

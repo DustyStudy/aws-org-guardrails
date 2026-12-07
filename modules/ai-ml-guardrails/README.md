@@ -65,13 +65,22 @@ core bundle protects `security-*` by default; set the Lambda module's
 Before turning it on, check S3 data events for buckets named
 `sagemaker-<region>-<account-id>` that belong to an account outside the
 organization; access to them is denied once it's on.
+The deny also covers `s3:ListBucket`, which `HeadBucket` authorizes as.
+A bucket that does not exist yet has no `aws:ResourceOrgID`, so the SDK's
+first `default_bucket()` check in a fresh account is denied too. If S3
+returns that as 403 rather than 404, the SDK reports the bucket as
+"exists, but access is forbidden" and never creates it (not yet checked
+live). Create `sagemaker-<region>-<account-id>` in each account, or have
+your account pipeline create it, before turning this on.
 
 `enable_deny_bedrock_global_cross_region_inference` is off by default.
 Before turning it on, search CloudTrail for Bedrock calls whose model ID
 starts with `global.`; those workloads are denied once it's on. With the
 core `region-restriction` bundle attached, global profiles are already
 denied, because Bedrock checks them with `aws:RequestedRegion` set to
-`unspecified`.
+`unspecified`. In GovCloud, a `region-restriction` bundle that allows only
+one GovCloud region also denies `us-gov.*` profiles, which route to both
+regions (seen live on 2026-12-07).
 
 `enable_restrict_bedrock_foundation_models` is off by default — turn it
 on only after populating `allowed_bedrock_model_patterns`, or you'll
@@ -89,7 +98,8 @@ inference through IAM or a separate SCP if you need to.
 
 Each policy this module enables is its own SCP, attached directly to every
 target in `target_ids`: three by default, seven with every option on. AWS
-allows 10 SCPs attached directly to one target (5 before May 2026), and
+allows 10 SCPs attached directly to one target (5 before May 2026; the
+same 10 applies in AWS GovCloud (US), checked 2026-12-07), and
 FullAWSAccess usually takes one. This module does not check that limit; an
 attachment over it fails at apply.
 

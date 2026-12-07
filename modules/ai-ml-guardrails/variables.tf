@@ -136,7 +136,8 @@ variable "enable_deny_sagemaker_default_bucket_outside_org" {
     owned outside this organization, so a pre-created look-alike bucket
     can't capture or swap training code. Off by default - first confirm in
     CloudTrail (S3 data events) that no workload uses a default bucket that
-    belongs to an account outside the organization.
+    belongs to an account outside the organization, and create
+    sagemaker-<region>-<account-id> in each account (see README).
   EOT
   default     = false
 }

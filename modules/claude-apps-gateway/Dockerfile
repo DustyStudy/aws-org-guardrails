@@ -12,6 +12,12 @@
 #   curl -fL --proto '=https' -o rds-global-bundle.pem \
 #     https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
 #
+# In AWS GovCloud (US) use the GovCloud bundle instead (covers
+# us-gov-west-1 and us-gov-east-1); keep the same output filename:
+#
+#   curl -fL --proto '=https' -o rds-global-bundle.pem \
+#     https://truststore.pki.us-gov-west-1.rds.amazonaws.com/global/global-bundle.pem
+#
 # Build (must match the task definition's RuntimePlatform - X86_64/LINUX
 # by default in this stack's template; for Graviton/ARM64 change
 # --platform here and RuntimePlatform.CpuArchitecture in the template):

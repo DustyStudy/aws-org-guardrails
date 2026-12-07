@@ -153,6 +153,16 @@ def test_already_stopped_notebook_is_fixed_in_one_pass(make_fn):
     fn.sagemaker.update_notebook_instance.assert_called_once()
 
 
+def test_direct_invocation_with_a_govcloud_arn_stops_the_notebook(make_fn):
+    fn = make_fn(_description())
+
+    fn.lambda_handler(
+        {"notebook_instance_name": "arn:aws-us-gov:sagemaker:us-gov-west-1:123456789012:notebook-instance/nb1"}, None
+    )
+
+    fn.sagemaker.stop_notebook_instance.assert_called_once_with(NotebookInstanceName="nb1")
+
+
 def test_failed_update_keeps_the_tag_and_notifies(make_fn):
     fn = make_fn(_description(status="Stopped", root="Enabled"), pending=True)
     fn.sagemaker.update_notebook_instance.side_effect = ClientError(
