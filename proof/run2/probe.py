@@ -330,6 +330,21 @@ def create_sagemaker_fixtures(base: boto3.Session) -> tuple[str, str]:
     return role_arn, key_arn
 
 
+def refuse_existing_sagemaker(base: boto3.Session) -> None:
+    """Stop if a notebook, or a running training job, already has the name cleanup would delete or stop."""
+    sagemaker = base.client("sagemaker")
+    taken = []
+    with contextlib.suppress(ClientError):
+        sagemaker.describe_notebook_instance(NotebookInstanceName=PROBE)
+        taken.append(f"notebook {PROBE}")
+    # Finished training jobs keep their name forever and cannot be stopped, so only a running one matters.
+    with contextlib.suppress(ClientError):
+        if sagemaker.describe_training_job(TrainingJobName=PROBE)["TrainingJobStatus"] in ("InProgress", "Stopping"):
+            taken.append(f"training job {PROBE}")
+    if taken:
+        sys.exit(f"refusing to run: {', '.join(taken)} already exist(s), and cleanup would delete or stop it")
+
+
 def delete_leftovers(base: boto3.Session, breakglass: boto3.Session, shares: dict[str, str], key_arn: str) -> None:
     for arn in shares.values():
         with contextlib.suppress(ClientError):
@@ -402,8 +417,9 @@ def identity_center_checks(management: boto3.Session, sandbox: boto3.Session, ou
 def sso_session(out: dict) -> boto3.Session:
     """Sign in to the sandbox account with the proof permission set."""
     region = out["identity_center_region"]
-    # The SSO portal has no FIPS host in GovCloud, so ignore AWS_USE_FIPS_ENDPOINT here.
-    portal = boto3.client("sso", region_name=region, config=Config(use_fips_endpoint=False))
+    # The SSO portal has no FIPS host in GovCloud, so ignore AWS_USE_FIPS_ENDPOINT there only.
+    config = Config(use_fips_endpoint=False) if region.startswith("us-gov-") else None
+    portal = boto3.client("sso", region_name=region, config=config)
     creds = portal.get_role_credentials(
         roleName=out["permission_set_name"], accountId=out["sandbox_account_id"], accessToken=sso_token(region)
     )["roleCredentials"]
@@ -482,6 +498,7 @@ def main() -> int:
 
     # Before the try: its finally deletes these names.
     refuse_existing(base, roles=[ROLE, f"{PROBE}-nob"], users=[USER])
+    refuse_existing_sagemaker(base)
     print("## Service control policies\n")
     try:
         role_arn, key_arn = create_sagemaker_fixtures(base)

@@ -49,6 +49,11 @@ run "default_names_fit_with_a_12_digit_account" {
     condition     = length(aws_s3_bucket.bedrock_logs.bucket) <= 63
     error_message = "The default log bucket name must fit S3's 63-character limit."
   }
+
+  assert {
+    condition     = endswith(aws_s3_bucket.bedrock_logs.bucket, "-inv-logs-123456789012")
+    error_message = "The shortened name needs its own suffix, or prefix \"x-bedrock\" collides with prefix \"x\"'s legacy name."
+  }
 }
 
 run "lambda_uses_fips_endpoints_in_govcloud" {

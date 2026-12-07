@@ -62,6 +62,20 @@ AUTH_ERRORS = {
     "UnrecognizedClientException",
 }
 
+# The service failed or throttled the call, so the policy outcome is unknown.
+TRANSIENT_ERRORS = {
+    "InternalError",
+    "InternalFailure",
+    "InternalServerError",
+    "InternalServerException",
+    "ServiceUnavailable",
+    "ServiceUnavailableException",
+    "Throttling",
+    "ThrottlingException",
+    "TooManyRequestsException",
+    "RequestLimitExceeded",
+}
+
 # Statement IDs in the SCP bundles that EC2 requests can match.
 
 SCP_SIDS = {"RequireImdsV2OnLaunch", "DenyImdsDowngrade", "ProtectEbsDefaultEncryption", "DenyOutsideAllowedRegions"}
@@ -105,6 +119,9 @@ def classify(session: boto3.Session, fn: Callable[[boto3.Session], object]) -> t
             # Bedrock authorizes before it checks the grant: in run 4 an SCP-denied
             # model that also had no grant returned the SCP deny, not this error.
             return NOT_DENIED, f"{code}: model access not enabled (passed the policies)"
+        if code in TRANSIENT_ERRORS:
+            # Throttled or failed inside AWS: the outcome is unknown, so it must not count as allowed.
+            return "not evaluated", f"{code}: {message[:120]}"
         if code in ("AccessDenied", "AccessDeniedException"):
             return UNNAMED_DENY, f"{code}: {message[:120]}"
         return NOT_DENIED, f"{code} (reached the service; not denied by policy)"

@@ -28,6 +28,9 @@ def _raise(code: str, message: str):
         ("InvalidClientTokenId", "The security token included in the request is invalid.", "not evaluated"),
         ("UnrecognizedClientException", "The security token included in the request is invalid.", "not evaluated"),
         ("ExpiredToken", "The security token included in the request is expired", "not evaluated"),
+        # Throttled or failed inside AWS: outcome unknown.
+        ("ThrottlingException", "Rate exceeded", "not evaluated"),
+        ("InternalFailure", "An internal error occurred.", "not evaluated"),
     ],
 )
 def test_classify(code: str, message: str, expected: str) -> None:

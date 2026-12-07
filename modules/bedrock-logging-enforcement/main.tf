@@ -124,7 +124,8 @@ resource "aws_s3_bucket" "bedrock_logs" {
   bucket = (
     length("${var.name_prefix}-bedrock-invocation-logs-${data.aws_caller_identity.current.account_id}") <= 63
     ? "${var.name_prefix}-bedrock-invocation-logs-${data.aws_caller_identity.current.account_id}"
-    : "${var.name_prefix}-invocation-logs-${data.aws_caller_identity.current.account_id}"
+    # "-inv-logs-", not "-invocation-logs-": prefix "x-bedrock" must not reproduce prefix "x"'s legacy name.
+    : "${var.name_prefix}-inv-logs-${data.aws_caller_identity.current.account_id}"
   )
 }
 

@@ -16,7 +16,8 @@ IAM Access Analyzer: 0 blocking findings in `aws-us-gov`.
   `<name_prefix>-bedrock-invocation-logs-<account>` whenever that fits in 63
   characters, so existing buckets are not replaced. Only a longer one, such
   as the default prefix's 64 characters (which failed to apply), becomes
-  `<name_prefix>-invocation-logs-<account>`. `name_prefix` is limited to 34
+  `<name_prefix>-inv-logs-<account>` (a distinct suffix, so two prefixes
+  cannot resolve to the same bucket). `name_prefix` is limited to 34
   characters.
 - `bedrock-cost-guardrails` now fails at plan time in `aws-us-gov`. Deploy
   it in the paired commercial account.
