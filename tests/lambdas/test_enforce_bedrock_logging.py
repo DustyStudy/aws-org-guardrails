@@ -183,3 +183,10 @@ def test_unexpected_read_error_propagates(make_fn):
 
     with pytest.raises(ClientError):
         fn.lambda_handler({}, None)
+
+
+def test_bedrock_client_uses_the_fips_endpoint_in_govcloud(load_lambda):
+    # The module sets AWS_USE_FIPS_ENDPOINT=true in aws-us-gov; the client must honor it.
+    fn = load_lambda(LAMBDA, AWS_DEFAULT_REGION="us-gov-west-1", AWS_USE_FIPS_ENDPOINT="true")
+
+    assert fn.bedrock.meta.endpoint_url == "https://bedrock-fips.us-gov-west-1.amazonaws.com"

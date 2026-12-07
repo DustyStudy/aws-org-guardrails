@@ -76,14 +76,18 @@ variable "allowed_regions" {
   }
 
   validation {
-    condition = alltrue([
+    # Skipped when the region bundle is off: the permission-boundary module
+    # renders only the boundary and leaves allowed_regions at its default.
+    condition = !var.enable_region_restriction || alltrue([
       for r in var.allowed_regions : (var.partition == "aws-us-gov") == startswith(r, "us-gov-")
     ])
     error_message = "GovCloud (aws-us-gov) accepts only us-gov-* regions, and us-gov-* regions need partition aws-us-gov."
   }
 
   validation {
-    condition = alltrue([
+    # Skipped when the region bundle is off: the permission-boundary module
+    # renders only the boundary and leaves allowed_regions at its default.
+    condition = !var.enable_region_restriction || alltrue([
       for r in var.allowed_regions : (var.partition == "aws-cn") == startswith(r, "cn-")
     ])
     error_message = "China (aws-cn) accepts only cn-* regions, and cn-* regions need partition aws-cn."

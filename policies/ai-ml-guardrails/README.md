@@ -138,6 +138,15 @@ module "ai_ml_guardrails" {
   so inference-profile ARNs are permitted and the model allow-list still
   applies. Custom and provisioned models are *not* exempted; add their
   ARNs to the `NotResource` list if you use them.
+- A cross-region inference profile is also checked against the
+  foundation-model ARN in every Region it can route to, so any
+  region-restriction SCP must allow all of them. In AWS GovCloud (US) the
+  profiles are named `us-gov.<model>` (for example
+  `us-gov.anthropic.claude-sonnet-4-5-20250929-v1:0`) and route between
+  us-gov-west-1 and us-gov-east-1, so allow both Regions. There are no
+  `global.*` or `us-gov.amazon.*` profiles there (checked 2026-12-07);
+  Amazon models such as `amazon.titan-embed-text-v2:0` are invoked by
+  model ID.
 - The allow-list denies `bedrock:InvokeModel*`, which covers `InvokeModel`,
   the response and bidirectional streams, and `Converse`/`ConverseStream`.
   Batch inference (`CreateModelInvocationJob`) is not covered.

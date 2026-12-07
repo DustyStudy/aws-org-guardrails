@@ -79,7 +79,7 @@ module "claude_apps_gateway" {
   vpc_id                    = "vpc-xxxxxxxx"
   private_subnet_ids        = ["subnet-aaaa", "subnet-bbbb"]
   corporate_cidr            = "10.0.0.0/8"
-  acm_certificate_arn       = "arn:aws:acm:us-east-1:123456789012:certificate/xxxx"
+  acm_certificate_arn       = "arn:<partition>:acm:<region>:<account-id>:certificate/xxxx"
   oidc_client_secret_value  = var.idp_client_secret # mark sensitive at the call site too
 }
 ```
@@ -96,6 +96,8 @@ cp gateway.yaml.example gateway.yaml
 
 curl -fL --proto '=https' -o rds-global-bundle.pem \
   https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+# AWS GovCloud: use https://truststore.pki.us-gov-west-1.rds.amazonaws.com/global/global-bundle.pem
+# instead (same output filename) - the commercial bundle is for commercial Regions.
 
 aws ecr get-login-password --region <region> \
   | docker login --username AWS --password-stdin "$(echo $ECR_URI | cut -d/ -f1)"
@@ -129,6 +131,13 @@ your MDM's managed settings file — see
 | `enable_deletion_protection` | RDS + ALB deletion protection (a final RDS snapshot is always taken on destroy) | `true` |
 | `enable_multi_az` | Enable RDS Multi-AZ - roughly doubles RDS cost | `false` |
 | `create_bedrock_vpc_endpoint` | Create the `bedrock-runtime` interface endpoint | `true` |
+| `iam_role_path` | Path for the task, execution and RDS monitoring roles | `/` |
+| `permissions_boundary_arn` | Permissions boundary attached to those three roles | `null` |
+
+A deployer bound by this repo's permission boundary (`modules/policies`,
+`modules/permission-boundary`) can only create and pass roles that carry
+the boundary and sit under its delegated path, so set both inputs (for
+example `iam_role_path = "/workload/"`) or apply with an unbounded role.
 
 ## Outputs
 
@@ -142,6 +151,68 @@ your MDM's managed settings file — see
 | `database_endpoint` | RDS endpoint address |
 | `kms_key_arn` | KMS key encrypting secrets, the ECR repository, and the log group |
 | `alb_logs_bucket_name` | S3 bucket holding ALB access logs |
+
+## GovCloud (aws-us-gov)
+
+**Not live-tested in GovCloud.** `terraform test` plans and applies the
+module against mocks with an `aws-us-gov` partition and `us-gov-west-1`
+(`govcloud_partition_clean`); nothing has been deployed there. What the
+code does and what is still open:
+
+- **Partition and region** come from data sources, so ARNs, the
+  CloudWatch Logs principal, the ELB log-delivery account and the VPC
+  endpoint service name follow the deployment.
+- **ALB TLS:** in `aws-us-gov` the listener uses
+  `ELBSecurityPolicy-TLS13-1-2-FIPS-2023-04`; elsewhere
+  `ELBSecurityPolicy-TLS13-1-2-2021-06`. Unverified live.
+- **Bedrock endpoint is not `-fips`.** The container sets no
+  `AWS_USE_FIPS_ENDPOINT` and the interface endpoint is
+  `com.amazonaws.<region>.bedrock-runtime`, so the gateway calls the
+  standard GovCloud Bedrock endpoint over the VPC endpoint. Whether a
+  `bedrock-runtime-fips` endpoint service exists, and whether the gateway
+  honors `AWS_USE_FIPS_ENDPOINT`, is unverified.
+- **Models:** GovCloud inference profiles are `us-gov.<model>` (for
+  example `us-gov.anthropic.claude-sonnet-4-5-20250929-v1:0`); there are
+  no `us.*` or `global.*` profiles. The task role already allows
+  `us-gov.anthropic.*`. In `gateway.yaml` set
+  `auto_include_builtin_models: false` and list the `us-gov.anthropic.*`
+  IDs under `models:`. Whether the gateway accepts those IDs is
+  unverified.
+- **Cross-region routing:** a `us-gov.*` profile can route a call to
+  us-gov-east-1 as well as us-gov-west-1. Every region the profile lists
+  must be allowed by any region-restriction SCP (`allowed_regions` in
+  scp-baseline). Check with
+  `aws bedrock get-inference-profile --inference-profile-identifier <id> --region us-gov-west-1`.
+- **RDS CA bundle:** build the image with the GovCloud bundle
+  (see [Usage](#usage)); the commercial bundle is for commercial Regions.
+- **ALB access logs** are written by the regional ELB account
+  (048591011584 in us-gov-west-1, 190560391635 in us-gov-east-1), not a
+  service principal. An org RCP or data perimeter that denies non-org
+  principals on S3 must exempt that account, or the ALB create fails
+  with "Access Denied for bucket".
+- **Bedrock model access / use-case form:** the commercial flow in
+  [Notes](#notes) is unverified for GovCloud.
+- **Cost:** the module always creates an ALB, needs a NAT gateway, and by
+  default an interface VPC endpoint. An account under an SCP that denies
+  `elasticloadbalancing:CreateLoadBalancer`, `ec2:CreateNatGateway` or
+  `ec2:CreateVpcEndpoint` (such as a test org's cost guard) cannot apply
+  it.
+
+## Teardown
+
+`terraform destroy` with the defaults fails or leaves billed resources:
+
+1. Set `enable_deletion_protection = false` and apply (covers RDS and
+   the ALB).
+2. Empty the ECR repository (`aws ecr batch-delete-image`); it has no
+   `force_delete`.
+3. Delete every object version and delete marker in the ALB log bucket;
+   it is versioned and has no `force_destroy`.
+4. After destroy, delete the final snapshot
+   (`aws rds delete-db-snapshot --db-snapshot-identifier <name_prefix>-db-final`).
+   It is billed, and a later apply/destroy with the same `name_prefix`
+   fails while it exists.
+5. The KMS key stays in PendingDeletion for 30 days; no action needed.
 
 ## Notes
 

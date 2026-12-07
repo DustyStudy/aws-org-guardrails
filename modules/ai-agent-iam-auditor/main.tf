@@ -191,7 +191,7 @@ resource "aws_lambda_function" "audit" {
   runtime                        = "python3.12"
   timeout                        = 120
   memory_size                    = 256
-  reserved_concurrent_executions = 2
+  reserved_concurrent_executions = var.reserved_concurrent_executions
   filename                       = data.archive_file.lambda_zip.output_path
   source_code_hash               = data.archive_file.lambda_zip.output_base64sha256
   kms_key_arn                    = aws_kms_key.log_encryption.arn
@@ -212,6 +212,8 @@ resource "aws_lambda_function" "audit" {
       SENSITIVE_WILDCARD_SERVICES       = join(",", var.sensitive_wildcard_services)
       SENSITIVE_UNSCOPED_ACTIONS        = join(",", var.sensitive_unscoped_actions)
       CHECK_BEDROCK_AGENT_ACTION_GROUPS = tostring(var.check_bedrock_agent_action_groups)
+      # botocore reads this: GovCloud calls go to the FIPS endpoints.
+      AWS_USE_FIPS_ENDPOINT = data.aws_partition.current.partition == "aws-us-gov" ? "true" : "false"
     }
   }
 

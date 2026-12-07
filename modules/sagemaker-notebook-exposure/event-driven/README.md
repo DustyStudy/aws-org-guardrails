@@ -46,8 +46,23 @@ module "sagemaker_notebook_exposure_event_driven" {
 ```
 
 Requires `hashicorp/aws` 6.x (`>= 6.0, < 7.0`) and the `hashicorp/archive` provider.
-Works the same in GovCloud — check SageMaker's availability in your
-target GovCloud region first.
+
+Not yet deployed in any partition. ARNs use the current partition, and a
+mocked `terraform test` run renders the module for `aws-us-gov`/`us-gov-west-1`.
+In `aws-us-gov` the Lambda sets `AWS_USE_FIPS_ENDPOINT=true`, so its
+SageMaker and SNS calls use the FIPS endpoints.
+
+The stop-then-fix step depends on SageMaker's "SageMaker Notebook Instance
+State Change" EventBridge event, which AWS's list of SageMaker events does
+not include. If that event is not delivered, flagged notebooks are tagged
+and stopped but `RootAccess` is never disabled, and nothing reports an
+error. Confirm the event arrives in your partition and region before
+relying on that step.
+
+New accounts can start with a Lambda concurrency limit of 10, and Lambda
+then rejects any reservation. Check with
+`aws lambda get-account-settings --query AccountLimit.ConcurrentExecutions`;
+if it is 10, set `reserved_concurrent_executions = null` or raise the quota.
 
 ## Inputs
 
@@ -57,6 +72,7 @@ target GovCloud region first.
 | `notification_email` | Email to subscribe to the SNS topic (optional) | `""` |
 | `auto_restart` | Restart the notebook after remediation | `false` |
 | `code_signing_config_arn` | ARN of an existing code-signing config (optional) | `null` |
+| `reserved_concurrent_executions` | Reserved Lambda concurrency; `null` for none | `5` |
 
 ## Failure alerts
 
@@ -104,8 +120,12 @@ reconfigured with direct internet access disabled.
 
 ## Notes
 
-- Deploy alongside `../config-rule/` to also catch pre-existing notebooks
-  and drift — that path only covers direct internet access (there's no
-  AWS Config managed rule for notebook root access yet), so this
-  event-driven module is still the only coverage for newly-set root
-  access.
+- Use only one of this module and `../config-rule/` per account and
+  region: both subscribe to the
+  same notebook state-change event, and their Lambdas would race (duplicate
+  stop and update calls, false "FAILED to remediate" emails, `lambda_errors`
+  alarms).
+  `../config-rule/` also catches pre-existing notebooks and drift, but only
+  for direct internet access (there's no AWS Config managed rule for
+  notebook root access yet), so this module is the only coverage for
+  newly-set root access.

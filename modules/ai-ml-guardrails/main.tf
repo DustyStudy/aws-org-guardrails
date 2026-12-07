@@ -38,7 +38,8 @@ locals {
       # bidirectional stream. CreateModelInvocationJob is left out on
       # purpose: a NotResource deny could block batch jobs on allowed models.
       Action = "bedrock:InvokeModel*"
-      # Inference profiles (e.g. us.anthropic.*) are separate resource ARNs
+      # Inference profiles (e.g. us.anthropic.*, or us-gov.anthropic.* in
+      # GovCloud) are separate resource ARNs
       # that Bedrock authorizes alongside the underlying foundation-model
       # ARN, so they're allowed here and the model allow-list still applies.
       NotResource = concat(

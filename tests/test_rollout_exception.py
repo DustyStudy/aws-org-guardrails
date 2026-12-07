@@ -45,17 +45,16 @@ PROTECTION_CHANGES = [
 ]
 
 
-@pytest.fixture(scope="module")
-def scp_raw() -> str:
+def _render(partition="aws", exception_role=EXCEPTION_ROLE, excepted=EXCEPTED) -> str:
     tf = terraform_binary()
     tf_vars = {
-        "partition": "aws",
+        "partition": partition,
         # The organization's settings, as in proof/rollout/main.tf, so the size test sees the real policy.
         "exempt_principal_arns": [
-            "arn:aws:iam::*:role/security-breakglass",
-            "arn:aws:iam::*:role/security-pipeline",
-            "arn:aws:iam::*:role/ProwlerScan",
-            "arn:aws:iam::*:role/stacksets-exec-*",
+            f"arn:{partition}:iam::*:role/security-breakglass",
+            f"arn:{partition}:iam::*:role/security-pipeline",
+            f"arn:{partition}:iam::*:role/ProwlerScan",
+            f"arn:{partition}:iam::*:role/stacksets-exec-*",
         ],
         "protected_role_name_prefixes": [
             "OrganizationAccountAccessRole",
@@ -63,8 +62,8 @@ def scp_raw() -> str:
             "ProwlerScan",
             "stacksets-exec-",
         ],
-        "exception_role_arn": EXCEPTION_ROLE,
-        "excepted_instance_arn": EXCEPTED,
+        "exception_role_arn": exception_role,
+        "excepted_instance_arn": excepted,
         "expires_at": EXPIRES_AT,
     }
     args = [f"-var={name}={value if isinstance(value, str) else json.dumps(value)}" for name, value in tf_vars.items()]
@@ -76,6 +75,11 @@ def scp_raw() -> str:
         subprocess.run([tf, "plan", "-input=false", "-lock=false", f"-out={plan}", *args], **run)  # noqa: S603
         shown = subprocess.run([tf, "show", "-json", plan], **run)  # noqa: S603
     return json.loads(shown.stdout)["planned_values"]["outputs"]["json"]["value"]
+
+
+@pytest.fixture(scope="module")
+def scp_raw() -> str:
+    return _render()
 
 
 @pytest.fixture(scope="module")
@@ -151,6 +155,25 @@ def test_same_named_role_in_another_account_is_not_covered(scp, change):
 def test_organization_exempt_roles_keep_their_exemption(scp):
     request = modify(BREAKGLASS, OTHER, AFTER, **PROTECTION_CHANGES[0])
     assert scp_decision([scp], request) is Decision.ALLOW
+
+
+def test_govcloud_render_behaves_the_same():
+    # proof/rollout/main.tf passes the provider's partition, so the GovCloud
+    # test org gets this render.
+    def gov(arn):
+        return arn.replace("arn:aws:", "arn:aws-us-gov:").replace(":us-east-1:", ":us-gov-west-1:")
+
+    admin, role, breakglass, excepted, other = map(gov, (ADMIN, EXCEPTION_ROLE, BREAKGLASS, EXCEPTED, OTHER))
+    raw = _render("aws-us-gov", role, excepted)
+    assert len(raw) <= 5120
+    assert "arn:aws:" not in raw
+    scp = json.loads(raw)
+    change = PROTECTION_CHANGES[0]
+    assert scp_decision([scp], modify(admin, excepted, BEFORE, **change)) is Decision.EXPLICIT_DENY
+    assert scp_decision([scp], modify(role, excepted, BEFORE, **change)) is Decision.ALLOW
+    assert scp_decision([scp], modify(role, other, BEFORE, **change)) is Decision.EXPLICIT_DENY
+    assert scp_decision([scp], modify(role, excepted, AFTER, **change)) is Decision.EXPLICIT_DENY
+    assert scp_decision([scp], modify(breakglass, other, AFTER, **change)) is Decision.ALLOW
 
 
 # --- the evaluator operator this policy added -------------------------------

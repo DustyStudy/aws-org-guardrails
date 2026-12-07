@@ -373,6 +373,9 @@ def test_a_summary_over_the_sns_size_limit_is_truncated_with_a_note(make_fn, cap
         {"Action": "iam:*", "NotResource": "arn:aws:iam::123456789012:role/unused"},
         {"Action": "iam:*", "Resource": "arn:aws:iam::*:*"},
         {"Action": "s3:*", "Resource": "arn:aws:s3:::*"},
+        # GovCloud ARNs are parsed the same way.
+        {"Action": "s3:*", "Resource": "arn:aws-us-gov:s3:::*"},
+        {"Action": "sts:*", "Resource": "arn:aws-us-gov:iam::*:role/*"},
         # Every object in every bucket.
         {"Action": "s3:*", "Resource": "arn:aws:s3:::*/*"},
         {"Action": "s3:*", "Resource": ["arn:aws:s3:::agent-data/*", "arn:aws:s3:::*/exports/*"]},
@@ -402,6 +405,7 @@ def test_service_wildcard_on_every_resource_of_the_service_is_flagged(make_fn, s
     [
         {"Action": "s3:*", "Resource": ["arn:aws:s3:::agent-data", "arn:aws:s3:::agent-data/*"]},
         {"Action": "s3:*", "Resource": "arn:aws:s3:::agent-*/*"},
+        {"Action": "s3:*", "Resource": "arn:aws-us-gov:s3:::agent-data/*"},
         {"Action": "sts:*", "Resource": "arn:aws:iam::123456789012:role/agent-tool"},
         # Only sts actions are matched against IAM ARNs.
         {"Action": ["s3:*", "iam:GetRole"], "Resource": ["arn:aws:s3:::agent-data/*", "arn:aws:iam::*:role/*"]},

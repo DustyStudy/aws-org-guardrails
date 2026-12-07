@@ -99,7 +99,21 @@ module "ai_agent_iam_auditor" {
 ```
 
 Requires `hashicorp/aws` 6.x (`>= 6.0, < 7.0`) and the `hashicorp/archive` provider.
-Works the same in GovCloud.
+
+Not yet deployed in GovCloud (`aws-us-gov`). ARNs use the current
+partition, and a mocked `terraform test` run renders the module for
+`aws-us-gov`/`us-gov-west-1`. In `aws-us-gov` the Lambda sets
+`AWS_USE_FIPS_ENDPOINT=true`, so its IAM, Lambda, Bedrock Agents and SNS
+calls use the FIPS endpoints. If a region has no FIPS endpoint for Bedrock
+Agents, the action-group scan fails and the run is reported INCOMPLETE; set
+`check_bedrock_agent_action_groups = false` there. The
+`bedrock-agentcore.amazonaws.com` and `q.amazonaws.com` defaults match
+nothing where those services are not offered.
+
+New accounts can start with a Lambda concurrency limit of 10, and Lambda
+then rejects any reservation. Check with
+`aws lambda get-account-settings --query AccountLimit.ConcurrentExecutions`;
+if it is 10, set `reserved_concurrent_executions = null` or raise the quota.
 
 ## Inputs
 
@@ -113,6 +127,7 @@ Works the same in GovCloud.
 | `sensitive_unscoped_actions` | Actions flagged when allowed on every resource of their type | AgentCore invoke, memory and API-key actions, `secretsmanager:GetSecretValue` |
 | `check_bedrock_agent_action_groups` | Also audit Bedrock Agent action-group Lambda roles | `true` |
 | `code_signing_config_arn` | ARN of an existing code-signing config (optional) | `null` |
+| `reserved_concurrent_executions` | Reserved Lambda concurrency; `null` for none | `2` |
 
 ## Failure alerts
 

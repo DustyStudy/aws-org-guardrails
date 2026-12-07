@@ -4,9 +4,8 @@ Continuous-compliance path: an AWS Config managed rule
 (`SAGEMAKER_NOTEBOOK_NO_DIRECT_INTERNET_ACCESS`) evaluates every SageMaker
 notebook instance on a schedule, flagging any with direct internet access
 enabled. An SSM Automation document invokes the same remediation Lambda
-used by `../event-driven/` to stop and reconfigure it — catching
-notebooks that existed before this module was applied, or that drifted
-outside the event-driven path's coverage.
+used by `../event-driven/` to stop and reconfigure it, including
+notebooks that existed before this module was applied.
 
 ## Important limitation
 
@@ -15,18 +14,27 @@ this writing — only direct internet access has one. That means:
 
 - This path catches **pre-existing or drifted direct-internet-access**
   notebooks.
-- It does **not** catch pre-existing root-access-enabled notebooks that
-  were never touched by a create/update event since `../event-driven/`
-  was applied.
+- It does **not** detect root access, whether it was set before this
+  module was applied or at create or update time. Choosing this variant
+  instead of `../event-driven/` gives up that detection.
 
-Apply both modules for the best coverage, and consider a one-time manual
+Use only one variant per account and region: both subscribe to the
+same notebook state-change event, and their Lambdas would race (duplicate
+stop and update calls, false "FAILED to remediate" emails, `lambda_errors`
+alarms). Consider a one-time manual
 audit (`aws sagemaker list-notebook-instances` + `describe-notebook-instance`
 per instance) to catch any pre-existing root-access notebooks this
 doesn't reach.
 
 ## Prerequisites
 
-**AWS Config must already be enabled** in the account/region.
+**AWS Config must already be enabled** in the account and region: a
+configuration recorder that records at least
+`AWS::SageMaker::NotebookInstance`, plus a delivery channel. In an org
+with `scp-baseline`, `config:PutConfigurationRecorder`,
+`PutDeliveryChannel` and `StopConfigurationRecorder` are denied to
+non-exempt principals, so create or remove the recorder with an exempt
+role.
 
 ## Usage
 
@@ -40,7 +48,23 @@ module "sagemaker_notebook_exposure_config_rule" {
 ```
 
 Requires `hashicorp/aws` 6.x (`>= 6.0, < 7.0`) and the `hashicorp/archive` provider.
-Works the same in GovCloud.
+
+Not yet deployed in any partition. ARNs use the current partition, and a
+mocked `terraform test` run renders the module for `aws-us-gov`/`us-gov-west-1`.
+In `aws-us-gov` the Lambda sets `AWS_USE_FIPS_ENDPOINT=true`, so its
+SageMaker and SNS calls use the FIPS endpoints.
+
+Fixing a notebook this module stops depends on SageMaker's "SageMaker Notebook Instance
+State Change" EventBridge event, which AWS's list of SageMaker events does
+not include. If that event is not delivered, flagged notebooks are tagged
+and stopped but `RootAccess` is never disabled, and nothing reports an
+error. Confirm the event arrives in your partition and region before
+relying on that step.
+
+New accounts can start with a Lambda concurrency limit of 10, and Lambda
+then rejects any reservation. Check with
+`aws lambda get-account-settings --query AccountLimit.ConcurrentExecutions`;
+if it is 10, set `reserved_concurrent_executions = null` or raise the quota.
 
 ## Inputs
 
@@ -51,6 +75,7 @@ Works the same in GovCloud.
 | `auto_restart` | Restart the notebook after remediation | `false` |
 | `maximum_execution_frequency` | How often Config re-evaluates all notebooks | `TwentyFour_Hours` |
 | `code_signing_config_arn` | ARN of an existing code-signing config (optional) | `null` |
+| `reserved_concurrent_executions` | Reserved Lambda concurrency; `null` for none | `5` |
 
 ## Failure alerts
 

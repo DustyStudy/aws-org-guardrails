@@ -32,8 +32,21 @@ module "bedrock_cost_guardrails" {
 }
 ```
 
-Works the same in GovCloud, assuming Bedrock is available in your
-GovCloud region.
+**Not supported in AWS GovCloud (US) accounts.** AWS Budgets and Cost
+Explorer (Cost Anomaly Detection) have no `aws-us-gov` endpoint; GovCloud
+billing is seen from the paired standard (commercial) account. With an
+`aws-us-gov` provider the plan fails on a precondition. For GovCloud
+workloads, apply this module in the paired commercial account (or its
+commercial payer) with a commercial-partition provider that does not set
+`use_fips_endpoint`.
+
+**Unverified:** whether GovCloud Bedrock spend shows up in that
+commercial account's Budgets and Cost Explorer data under
+Service = "Amazon Bedrock", and against which linked account. If it does
+not, both alerts stay silent with no error. Check it with
+`aws ce get-cost-and-usage` (SERVICE = Amazon Bedrock, grouped by
+LINKED_ACCOUNT) in the commercial payer 24-48 hours after GovCloud
+Bedrock usage, before relying on this module for GovCloud spend.
 
 ## Inputs
 

@@ -58,3 +58,85 @@ run "bucket_policy_denies_requests_without_tls" {
     error_message = "The bucket policy must deny every S3 action on the bucket and its objects when aws:SecureTransport is false."
   }
 }
+
+run "listener_uses_standard_tls_policy_outside_govcloud" {
+  command = plan
+
+  assert {
+    condition     = aws_lb_listener.https.ssl_policy == "ELBSecurityPolicy-TLS13-1-2-2021-06"
+    error_message = "Commercial partitions must keep the TLS 1.3/1.2 policy."
+  }
+}
+
+# GovCloud: the rendered policies must take the partition and region from
+# the data sources. Only strings built from data sources are checked; the
+# resource-ARN mocks above still return arn:aws: values.
+run "govcloud_partition_clean" {
+  command = apply
+
+  override_data {
+    target = data.aws_partition.current
+    values = { partition = "aws-us-gov" }
+  }
+  override_data {
+    target = data.aws_region.current
+    values = { region = "us-gov-west-1", name = "us-gov-west-1" }
+  }
+  override_data {
+    target = data.aws_caller_identity.current
+    values = { account_id = "123456789012" }
+  }
+  override_data {
+    target = data.aws_elb_service_account.main
+    values = { arn = "arn:aws-us-gov:iam::048591011584:root" }
+  }
+
+  assert {
+    condition     = aws_vpc_endpoint.bedrock_runtime[0].service_name == "com.amazonaws.us-gov-west-1.bedrock-runtime"
+    error_message = "The endpoint service name must follow the region."
+  }
+
+  assert {
+    condition     = aws_lb_listener.https.ssl_policy == "ELBSecurityPolicy-TLS13-1-2-FIPS-2023-04"
+    error_message = "GovCloud must use the FIPS TLS policy on the listener."
+  }
+
+  assert {
+    condition = length(regexall("arn:aws:", join(" ", [
+      aws_kms_key.gateway.policy,
+      aws_iam_role_policy.bedrock_invoke.policy,
+      aws_iam_role_policy_attachment.execution_managed.policy_arn,
+      aws_iam_role_policy_attachment.rds_enhanced_monitoring.policy_arn,
+    ]))) == 0
+    error_message = "No policy built from the data sources may contain a hard-coded arn:aws: partition."
+  }
+
+  assert {
+    condition     = strcontains(aws_kms_key.gateway.policy, "logs.us-gov-west-1.amazonaws.com")
+    error_message = "The KMS key policy must grant the regional GovCloud CloudWatch Logs principal."
+  }
+
+  assert {
+    condition = length([
+      for s in jsondecode(aws_s3_bucket_policy.alb_logs.policy).Statement : s
+      if try(s.Principal.AWS, "") == "arn:aws-us-gov:iam::048591011584:root"
+    ]) == 1
+    error_message = "The bucket policy must grant the GovCloud regional ELB account."
+  }
+}
+
+run "roles_take_path_and_boundary" {
+  command = plan
+
+  variables {
+    iam_role_path            = "/workload/"
+    permissions_boundary_arn = "arn:aws-us-gov:iam::123456789012:policy/workload-boundary"
+  }
+
+  assert {
+    condition = alltrue([for r in [aws_iam_role.task, aws_iam_role.execution, aws_iam_role.rds_enhanced_monitoring] :
+      r.path == "/workload/" && r.permissions_boundary == "arn:aws-us-gov:iam::123456789012:policy/workload-boundary"
+    ])
+    error_message = "All three roles must take iam_role_path and permissions_boundary_arn."
+  }
+}

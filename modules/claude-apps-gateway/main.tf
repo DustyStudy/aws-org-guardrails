@@ -206,7 +206,9 @@ resource "aws_vpc_endpoint" "bedrock_runtime" {
 # agent itself uses to pull the image and inject secrets.
 # ---------------------------------------------------------------------
 resource "aws_iam_role" "task" {
-  name = "${var.name_prefix}-task-role"
+  name                 = "${var.name_prefix}-task-role"
+  path                 = var.iam_role_path
+  permissions_boundary = var.permissions_boundary_arn
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -242,7 +244,9 @@ resource "aws_iam_role_policy" "bedrock_invoke" {
 }
 
 resource "aws_iam_role" "execution" {
-  name = "${var.name_prefix}-execution-role"
+  name                 = "${var.name_prefix}-execution-role"
+  path                 = var.iam_role_path
+  permissions_boundary = var.permissions_boundary_arn
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -289,7 +293,9 @@ resource "aws_iam_role_policy" "read_gateway_secrets" {
 }
 
 resource "aws_iam_role" "rds_enhanced_monitoring" {
-  name = "${var.name_prefix}-rds-monitoring-role"
+  name                 = "${var.name_prefix}-rds-monitoring-role"
+  path                 = var.iam_role_path
+  permissions_boundary = var.permissions_boundary_arn
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -676,8 +682,9 @@ resource "aws_lb_target_group" "gateway" {
 }
 
 resource "aws_lb_listener" "https" {
-  # checkov:skip=CKV_AWS_103: ELBSecurityPolicy-TLS13-1-2-2021-06 is AWS's
-  # own current default and recommended policy, with a TLS 1.2 floor and
+  # checkov:skip=CKV_AWS_103: ELBSecurityPolicy-TLS13-1-2-2021-06 (and its
+  # GovCloud FIPS variant) is AWS's own current default and recommended
+  # policy, with a TLS 1.2 floor and
   # TLS 1.3 support - it satisfies "at least TLS 1.2" and then some. This
   # is a known, long-standing Checkov limitation (bridgecrewio/checkov
   # issues #3570, #4962) where the check doesn't recognize TLS
@@ -688,8 +695,9 @@ resource "aws_lb_listener" "https" {
   protocol          = "HTTPS"
   port              = 443
   # Pinned explicitly - the default ELBSecurityPolicy-2016-08 still
-  # accepts TLS 1.0/1.1.
-  ssl_policy      = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+  # accepts TLS 1.0/1.1. GovCloud gets the FIPS variant of the same
+  # TLS 1.3/1.2 policy (FIPS 140 validated crypto on the listener).
+  ssl_policy      = data.aws_partition.current.partition == "aws-us-gov" ? "ELBSecurityPolicy-TLS13-1-2-FIPS-2023-04" : "ELBSecurityPolicy-TLS13-1-2-2021-06"
   certificate_arn = var.acm_certificate_arn
 
   default_action {

@@ -567,9 +567,10 @@ locals {
   ] : [])
 
   # Global services and the handful of regional actions they depend on. They
-  # are served from a single region (us-east-1 in the commercial partition),
-  # so a region deny without this carve-out would break IAM, Organizations,
-  # Route 53, CloudFront, Support and billing for everyone.
+  # are served from a single region (us-east-1 in the commercial partition,
+  # us-gov-west-1 in GovCloud), so a region deny without this carve-out
+  # would break IAM, Organizations, Route 53, CloudFront, Support and
+  # billing for everyone.
   # acm is regional, but CloudFront only takes certificates from us-east-1,
   # so it is carved out as in AWS's own example. billing, payments, tax,
   # invoicing and freetier replaced aws-portal; User Notifications'

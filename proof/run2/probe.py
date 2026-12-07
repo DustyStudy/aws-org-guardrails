@@ -47,7 +47,7 @@ import boto3
 from botocore.exceptions import ClientError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from probe import BOUNDARY, IDENTITY, NOT_DENIED, PROBE, SCP, UNNAMED_DENY, Probe, assume, classify
+from probe import BOUNDARY, IDENTITY, NOT_DENIED, PROBE, REGIONS, SCP, UNNAMED_DENY, Probe, assume, classify
 
 USER = f"{PROBE}-user"
 ROLE = f"{PROBE}-sagemaker"
@@ -58,6 +58,13 @@ def build_probes(partition: str, account_id: str, role_arn: str, key_arn: str, s
     bedrock = lambda s: s.client("bedrock")  # noqa: E731
     sagemaker = lambda s: s.client("sagemaker")  # noqa: E731
     ram = lambda s: s.client("ram")  # noqa: E731
+    # GovCloud has no inference profile for an Amazon model, so its allow-list
+    # there is amazon.titan* and nvidia.nemotron-nano-9b*.
+    models = (
+        {"allowed_profile": "us-gov.nvidia.nemotron-nano-9b-v2", "denied_profile": "us-gov.openai.gpt-oss-20b-1:0"}
+        if partition == "aws-us-gov"
+        else {"allowed_profile": "us.amazon.nova-2-lite-v1:0", "denied_profile": "us.meta.llama3-3-70b-instruct-v1:0"}
+    )
 
     def converse(model_id: str) -> Callable[[boto3.Session], object]:
         return lambda s: s.client("bedrock-runtime").converse(
@@ -91,7 +98,7 @@ def build_probes(partition: str, account_id: str, role_arn: str, key_arn: str, s
         return lambda s: sagemaker(s).create_training_job(
             TrainingJobName=PROBE,
             AlgorithmSpecification={
-                "TrainingImage": f"{account_id}.dkr.ecr.us-east-1.amazonaws.com/{PROBE}:latest",
+                "TrainingImage": f"{account_id}.dkr.ecr.{REGIONS['home']}.amazonaws.com/{PROBE}:latest",
                 "TrainingInputMode": "File",
             },
             RoleArn=role_arn,
@@ -145,13 +152,13 @@ def build_probes(partition: str, account_id: str, role_arn: str, key_arn: str, s
             "workload",
             "bedrock:InvokeModel, inference profile of an allow-listed model",
             NOT_DENIED,
-            converse("us.amazon.nova-2-lite-v1:0"),
+            converse(models["allowed_profile"]),
         ),
         Probe(
             "workload",
             "bedrock:InvokeModel, inference profile of a model off the allow-list",
             SCP,
-            converse("us.meta.llama3-3-70b-instruct-v1:0"),
+            converse(models["denied_profile"]),
         ),
         # --- SageMaker notebooks
         Probe(
@@ -208,8 +215,10 @@ def build_probes(partition: str, account_id: str, role_arn: str, key_arn: str, s
             SCP,
             # A subnet that does not exist: an allowed call fails validation.
             lambda s: ram(s).associate_resource_share(
-                resourceShareArn=shares.get("external", f"arn:{partition}:ram:us-east-1:{account_id}:resource-share/x"),
-                resourceArns=[f"arn:{partition}:ec2:us-east-1:{account_id}:subnet/subnet-{MISSING}"],
+                resourceShareArn=shares.get(
+                    "external", f"arn:{partition}:ram:{REGIONS['home']}:{account_id}:resource-share/x"
+                ),
+                resourceArns=[f"arn:{partition}:ec2:{REGIONS['home']}:{account_id}:subnet/subnet-{MISSING}"],
             ),
         ),
     ]
@@ -231,7 +240,7 @@ def create_user(breakglass: boto3.Session) -> boto3.Session:
     )
     key = iam.create_access_key(UserName=USER)["AccessKey"]
     session = boto3.Session(
-        aws_access_key_id=key["AccessKeyId"], aws_secret_access_key=key["SecretAccessKey"], region_name="us-east-1"
+        aws_access_key_id=key["AccessKeyId"], aws_secret_access_key=key["SecretAccessKey"], region_name=REGIONS["home"]
     )
     # A new key is not valid everywhere at once. Without the wait, a probe
     # would be rejected for its signature and look like a guardrail.
@@ -362,7 +371,7 @@ def sso_session(out: dict) -> boto3.Session:
         aws_access_key_id=creds["accessKeyId"],
         aws_secret_access_key=creds["secretAccessKey"],
         aws_session_token=creds["sessionToken"],
-        region_name="us-east-1",
+        region_name=REGIONS["home"],
     )
 
 
@@ -416,20 +425,25 @@ def main() -> int:
     parser.add_argument("--profile", required=True, help="administrator in the sandbox account")
     parser.add_argument("--management-profile", required=True)
     parser.add_argument("--outputs", required=True, help="file written by `terraform output -json`")
+    parser.add_argument("--region", default=REGIONS["home"], help="allowed region the probes run in")
     args = parser.parse_args()
+    REGIONS["home"] = args.region
 
     out = {k: v["value"] for k, v in json.loads(Path(args.outputs).read_text()).items()}
     account_id = out["sandbox_account_id"]
-    base = boto3.Session(profile_name=args.profile, region_name="us-east-1")
+    base = boto3.Session(profile_name=args.profile, region_name=REGIONS["home"])
     partition = base.client("sts").get_caller_identity()["Arn"].split(":")[1]
-    breakglass = assume(base, out["breakglass_role_arn"])
+    # GovCloud run (proof/govcloud): --profile is the exempt SSO admin, so it is
+    # break-glass and the non-exempt principal is the stack's workload role.
+    workload = assume(base, out["workload_role_arn"]) if "workload_role_arn" in out else base
+    breakglass = base if "workload_role_arn" in out else assume(base, out["breakglass_role_arn"])
     shares: dict[str, str] = {}
     key_arn = ""
 
     print("## Service control policies\n")
     try:
         role_arn, key_arn = create_sagemaker_fixtures(base)
-        sessions = {"workload": base, "breakglass": breakglass, "iam-user": create_user(breakglass)}
+        sessions = {"workload": workload, "breakglass": breakglass, "iam-user": create_user(breakglass)}
         failures = run(build_probes(partition, account_id, role_arn, key_arn, shares), sessions)
     finally:
         delete_user(breakglass)

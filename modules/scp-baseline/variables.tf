@@ -38,8 +38,9 @@ variable "enabled_bundles" {
 variable "max_scps_per_target" {
   description = <<-EOT
     Per-target SCP limit the plan enforces. AWS raised the quota from 5 to
-    10 in May 2026; 5 stays the default as a conservative margin that
-    leaves room for SCPs managed elsewhere. Set 10 to use the full quota.
+    10 in May 2026, in GovCloud too (checked live 2026-12-07); 5 stays the
+    default as a conservative margin that leaves room for SCPs managed
+    elsewhere. Set 10 to use the full quota.
   EOT
   type        = number
   default     = 5
@@ -53,9 +54,10 @@ variable "max_scps_per_target" {
 variable "max_scp_characters" {
   description = <<-EOT
     Largest SCP bundle, in characters, the plan accepts. The default is the
-    current AWS limit (10,240). In GovCloud or any partition that still has
-    the old 5,120-character limit, set 5120 so an oversized bundle fails at
-    plan time instead of at apply.
+    current AWS limit (10,240), which GovCloud has too (checked live
+    2026-12-07). In a partition that still has the old 5,120-character
+    limit, set 5120 so an oversized bundle fails at plan time instead of at
+    apply.
   EOT
   type        = number
   default     = 10240

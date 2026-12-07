@@ -76,3 +76,20 @@ variable "create_bedrock_vpc_endpoint" {
   description = "Create an interface VPC endpoint for bedrock-runtime so inference traffic never leaves the AWS network (recommended). Requires PrivateDnsEnabled support in your VPC."
   default     = true
 }
+
+variable "iam_role_path" {
+  type        = string
+  description = "Path for the task, execution and RDS monitoring roles. A deployer bound by this repo's permission boundary can only create and pass roles under its delegated path (for example /workload/)."
+  default     = "/"
+
+  validation {
+    condition     = can(regex("^/(.*/)?$", var.iam_role_path))
+    error_message = "iam_role_path must begin and end with /, for example /workload/."
+  }
+}
+
+variable "permissions_boundary_arn" {
+  type        = string
+  description = "Permissions boundary ARN to attach to the task, execution and RDS monitoring roles. Required when the deployer is bound by this repo's permission boundary, which denies iam:CreateRole without it. null attaches none."
+  default     = null
+}

@@ -137,4 +137,13 @@ resource "aws_budgets_budget" "bedrock_monthly" {
     notification_type         = "FORECASTED"
     subscriber_sns_topic_arns = [aws_sns_topic.cost_alerts.arn]
   }
+
+  # A failed precondition aborts the whole plan, so this one guard covers the
+  # CE anomaly resources too. != (not == "aws") leaves other partitions to fail at apply if they lack these APIs (untested).
+  lifecycle {
+    precondition {
+      condition     = data.aws_partition.current.partition != "aws-us-gov"
+      error_message = "bedrock-cost-guardrails cannot run in aws-us-gov: AWS Budgets and Cost Explorer (Cost Anomaly Detection) have no GovCloud endpoint. GovCloud billing is seen from the paired commercial account, so apply this module there (or in its commercial payer) with a commercial-partition provider that does not set use_fips_endpoint."
+    }
+  }
 }

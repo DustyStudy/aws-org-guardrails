@@ -145,3 +145,17 @@ run "rejects_a_boundary_with_both_kinds_set" {
 
   expect_failures = [var.permission_sets]
 }
+
+# The instance ARN is the only partition-checked input (variables.tf).
+run "plans_with_a_govcloud_instance" {
+  command = plan
+
+  variables {
+    instance_arn = "arn:aws-us-gov:sso:::instance/ssoins-0123456789abcdef"
+  }
+
+  assert {
+    condition     = length(aws_ssoadmin_permission_set.this) == 2 && length(aws_ssoadmin_account_assignment.this) == 3
+    error_message = "A GovCloud instance ARN should plan the same sets and assignments."
+  }
+}

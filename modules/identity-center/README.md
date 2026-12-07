@@ -9,6 +9,12 @@ By default every permission set must have a boundary. A set without one
 `boundary_exempt_permission_sets`, which keeps the exception visible in code
 review.
 
+Not yet run live: customer managed policy attachments, `GROUP` assignments,
+and anything in GovCloud (the tests plan an `aws-us-gov` instance ARN with a
+mocked provider only). Identity Center provisions a customer managed policy
+or boundary reference only if a policy with that name and path already
+exists in each assigned account.
+
 ## Inputs
 
 | Name | Default | Description |
