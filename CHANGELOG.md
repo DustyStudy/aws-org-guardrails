@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-07
+
+Minor, not patch: new module inputs, and stricter validation that rejects
+values earlier releases accepted (see the upgrade notes).
+
 GovCloud live test (2026-12-07): deployed in a GovCloud (US) organization
 and probed: 61 of 61 probes and 6 of 6 read-backs matched ([docs/PROOF.md](docs/PROOF.md#run-4-2026-12-07-govcloud)).
 IAM Access Analyzer: 0 blocking findings in `aws-us-gov`.
@@ -608,7 +613,8 @@ what a policy denies. Details are in `RELEASE_CHECKLIST.md`.
 - CI: fmt, validate, TFLint, terraform test on Terraform 1.9 and 1.16,
   ruff, pytest, Checkov, Trivy and Gitleaks.
 
-[Unreleased]: https://github.com/DustyStudy/aws-org-guardrails/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/DustyStudy/aws-org-guardrails/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/DustyStudy/aws-org-guardrails/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/DustyStudy/aws-org-guardrails/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/DustyStudy/aws-org-guardrails/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/DustyStudy/aws-org-guardrails/compare/v0.2.1...v0.3.0

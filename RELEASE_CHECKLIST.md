@@ -1,5 +1,59 @@
 # Release checklist
 
+## v0.6.0
+
+Release branch: `release/v0.6.0`, cut from `main` at `654f679` (PR 67, the
+GovCloud live test). Scope: everything after `v0.5.0`: PR 65 (gateway base
+image digest pin) and PR 67 (GovCloud fixes, docs and proof tooling). The
+release commit changes only README, CHANGELOG and this file.
+
+### Decisions
+
+- **Version 0.6.0, not 0.5.1.** New inputs (`reserved_concurrent_executions`,
+  `iam_role_path`, `permissions_boundary_arn`) and stricter validation that
+  rejects values v0.5.0 accepted: `reserved_concurrent_executions = 0`,
+  `name_prefix` over 34 characters in `bedrock-logging-enforcement`, and
+  `bedrock-cost-guardrails` in `aws-us-gov`.
+- **SCP and boundary renders are unchanged from v0.5.0** (only comments and
+  the plan-time validations changed), so the `aws` Access Analyzer result
+  (v0.5.0 row 10) still applies; `aws-us-gov` was run on this code.
+- **Reviews**: three Claude reviewers per fix group, then a Codex review and
+  one Codex confirm pass on PR 67. Every Codex finding was fixed or
+  qualified in PR 67 before merge.
+
+### Checks
+
+Final verification ran on `654f679` from a fresh `git clone` and a fresh
+venv installed with `pip install --require-hashes -r requirements-dev.txt`,
+on Windows 11, Terraform 1.16.6.
+
+| # | Check | Expected | Status | Evidence / blocker |
+|---|---|---|---|---|
+| 1 | `pip install --require-hashes -r requirements-dev.txt` | installs | PASS | fresh venv on `654f679` |
+| 2 | `terraform fmt -check -recursive` | no diff | PASS | `654f679` |
+| 3 | `terraform validate` on every module, example, the render fixture and `proof/govcloud` | 15 of 15 | PASS | `654f679` |
+| 4 | `terraform test` on every module with a suite | all pass | PASS (1.16.6); 1.9.8 in CI | `654f679`: 142 of 142 across 11 modules (v0.5.0: 121) |
+| 5 | `ruff check .`, `ruff format --check .` | clean | PASS | `654f679` |
+| 6 | `pytest -q` | all pass | PASS | `654f679`: 543 passed (v0.5.0: 507) |
+| 7 | CI green on PR 67's head and on `main` after merge | all green | PASS | PR 67 head `c9f333f`: all 11 checks green |
+| 8 | IAM Access Analyzer, `aws` | 0 blocking | PASS (carried) | renders unchanged since v0.5.0 row 10 |
+| 9 | IAM Access Analyzer, `aws-us-gov` | 0 blocking | PASS | 2026-12-07, us-gov-west-1; see v0.5.0 row 11 |
+| 10 | Live probes in GovCloud | as documented | PASS | run 4: 61 of 61 probes, 6 of 6 read-backs ([docs/PROOF.md](docs/PROOF.md#run-4-2026-12-07-govcloud)); stack destroyed |
+| 11 | Live delivery of the failure alarms; Lambda modules in GovCloud | as documented | NOT RUN | detective modules not deployed; README says so |
+| 12 | CI green on the release PR | all green | OPEN | |
+| 13 | Merge, tag `v0.6.0`, GitHub release | released | OPEN | needs the owner's go |
+
+### Residual risks carried forward
+
+R1-R12 and S1-S2, unchanged. New for v0.6.0: Bedrock model access was not
+enabled in the GovCloud test account, so a successful GovCloud inference
+call was not observed (the policies were shown to allow it).
+
+### AWS resources created for this release
+
+None beyond run 4's proof stack, which the owner destroyed on 2026-12-07
+(state empty, sandbox account back to `FullAWSAccess` only).
+
 ## v0.5.0
 
 Release branch: `release/v0.5.0`, cut from `main` at `1026165` (one commit
