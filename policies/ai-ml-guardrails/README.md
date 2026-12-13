@@ -15,8 +15,8 @@ instances. Use the standalone JSON, or deploy and attach it via
 | `deny-bedrock-long-term-credentials.json` | Bedrock model discovery, model access and invocation by IAM users (access keys, console passwords, Bedrock API keys) |
 | `deny-bedrock-global-cross-region-inference.json` | Bedrock inference through a global cross-Region inference profile (`global.*`), which can route to any commercial Region |
 | `deny-sagemaker-default-bucket-outside-org.json` | Reading or writing objects in a bucket named like the SageMaker SDK default bucket (`sagemaker-<region>-<account-id>`) that is owned outside your organization |
-| `lockdown-sagemaker-notebooks.json` | SageMaker notebooks with direct internet access, root access enabled, or no VPC |
-| `require-sagemaker-encryption.json` | SageMaker notebooks and training jobs that don't specify a KMS key |
+| `lockdown-sagemaker-notebooks.json` | SageMaker notebooks with direct internet access, root access enabled, or no VPC, and notebook lifecycle configuration writes outside `security-*` roles |
+| `require-sagemaker-encryption.json` | SageMaker notebooks, and training, tuning, processing, transform and Autopilot jobs, that don't specify a KMS key |
 
 ## Why these specifically
 
@@ -27,14 +27,18 @@ instances. Use the standalone JSON, or deploy and attach it via
   configuration. Reconfiguring it (pointing it at another bucket, or
   dropping text delivery) is the same
   `PutModelInvocationLoggingConfiguration` call the enforcement Lambda
-  needs, so that deny names the roles still allowed to make it: list them
-  in `bedrock_logging_admin_role_arns` (Terraform), or replace the
-  placeholder in the JSON. Include the
-  [`bedrock-logging-enforcement`](../../modules/bedrock-logging-enforcement/)
-  Lambda role and whatever first sets logging up. **The Terraform deny is
-  off until you list them**; with the raw JSON, delete the statement if
-  you don't want it. Check CloudTrail for
-  `PutModelInvocationLoggingConfiguration` callers first. NIST 800-53
+  needs, so that deny names the roles still allowed to make it. By default
+  only roles under the `security-` prefix may, which the `scp-baseline`
+  core bundle protects from being created or re-trusted by account admins;
+  the [`bedrock-logging-enforcement`](../../modules/bedrock-logging-enforcement/)
+  Lambda role is named under it. Change the list with
+  `bedrock_logging_admin_role_arns` (Terraform, which rejects names
+  outside `protected_role_name_prefixes`) or edit the JSON; never list a
+  role an account admin can change. An empty list turns the Put deny off,
+  so anyone with IAM permission can redirect logging until the
+  enforcement Lambda's next run. Check CloudTrail for
+  `PutModelInvocationLoggingConfiguration` callers first: any that are not
+  `security-*` roles are denied once this is attached. NIST 800-53
   Rev5: AU-9, AU-12.
 - **Bedrock Guardrails** (content filtering, PII redaction, topic
   restrictions) are easy to configure and easy to quietly delete later.
@@ -104,6 +108,8 @@ instances. Use the standalone JSON, or deploy and attach it via
   credentials attached. Both settings default to `Enabled` when a create
   request leaves them out, so `CreateNotebookInstance` must pass
   `DirectInternetAccess=Disabled` and `RootAccess=Disabled` explicitly.
+  A notebook lifecycle script runs as root whatever `RootAccess` says, so
+  creating or updating one is limited to `security-*` roles.
 
 ## Using the raw JSON directly
 

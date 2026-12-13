@@ -6,6 +6,98 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+Fixes from the 2026-12-13 security review. Several statements now deny
+calls that earlier releases allowed; read the upgrade notes before
+attaching.
+
+### Upgrade notes
+
+- `ai-ml-guardrails`: `bedrock_logging_admin_role_arns` now defaults to
+  `["arn:*:iam::*:role/security-*"]`, so `PutModelInvocationLoggingConfiguration`
+  is denied to every other role once the policy is attached. Name the role
+  that sets logging up under `security-`, or set the list to `[]` to keep
+  the old behavior (no Put deny). Every listed role name must start with
+  one of the new `protected_role_name_prefixes` (default `["security-"]`);
+  lists that name other roles now fail validation. The module now needs
+  Terraform 1.9 or later.
+- `ai-ml-guardrails`: `lockdown-sagemaker-notebooks` denies creating or
+  updating notebook instance lifecycle configurations outside
+  `sagemaker_lifecycle_config_admin_role_arns` (default `security-*`).
+  `require-sagemaker-encryption` now also covers hyperparameter tuning,
+  processing, transform and Autopilot (V1 and V2) jobs; its two job
+  statements are renamed `DenySageMakerJobWithoutVolumeKMS` and
+  `DenySageMakerJobWithoutOutputKMS` and accept either the older key or the
+  `...Arn` key. Jobs on instance types with local NVMe storage, which take
+  no volume KMS key, are denied (as training jobs already were). Only
+  training jobs have been probed live.
+- `bedrock-logging-enforcement`: the Lambda role is renamed
+  `security-<name_prefix>-logging-role` (was
+  `<name_prefix>-bedrock-logging-role`), so the apply replaces it. Under
+  `scp-baseline`'s core bundle only an exempt principal can create a
+  `security-*` role or pass it to Lambda, so deploy the module from the
+  security pipeline. A new `<name_prefix>-access-logs-<account>` bucket
+  receives the invocation-log bucket's server access logs.
+- `scp-baseline` core: `DenyIdentityProviderChanges` denies changing or
+  deleting existing SAML and OIDC providers outside exempt roles. EKS
+  cluster OIDC providers (`oidc-provider/oidc.eks.*`) are left out so
+  cluster teardown keeps working; delete other providers from an exempt
+  role. With `deny_iam_user_credentials`, `iam:UpdateAccessKey`,
+  `iam:UpdateSSHPublicKey` and `iam:UpdateSigningCertificate` are denied
+  too, so deactivate a leaked credential from an exempt role (or delete
+  it).
+- `scp-baseline` security-services: `ProtectThreatDetection` now denies
+  `guardduty:ArchiveFindings`, `securityhub:BatchUpdateFindings` and
+  `access-analyzer:UpdateFindings`. Analysts who triage or suppress
+  findings must do it from an exempt role. With `deny_backup_destruction`,
+  `ec2:LockSnapshot` moves to the backup roles, because it can shorten a
+  governance-mode lock.
+
+### Fixed
+
+- `RELEASE_CHECKLIST.md` named a real account ID; replaced with a
+  placeholder.
+- `core/DenyIamUserCredentials` (opt-in): also denies uploading SSH public
+  keys and signing certificates, and changing the status of access keys,
+  SSH keys and signing certificates (reactivation).
+- `security-services/ProtectAuditLogging`: also denies
+  `config:DisassociateResourceTypes`,
+  `config:DeleteServiceLinkedConfigurationRecorder`,
+  `config:PutRetentionConfiguration`, `config:DeleteRetentionConfiguration`,
+  `config:DeleteConfigRule` and `config:DeleteConformancePack`.
+- `security-services/ProtectThreatDetection`: also denies archiving or
+  updating findings directly (`guardduty:ArchiveFindings`,
+  `securityhub:BatchUpdateFindings`, `access-analyzer:UpdateFindings`),
+  `guardduty:UpdatePublishingDestination`, malware protection plan
+  changes, both services' `UpdateOrganizationConfiguration`, Security Hub
+  configuration policy changes and disassociation, the legacy
+  `securityhub:UpdateFindings`, Security Hub cross-Region aggregator
+  changes, `guardduty:UpdateMalwareScanSettings` and
+  `access-analyzer:UpdateAnalyzer`. Config rules and conformance packs are
+  protected from deletion only: `PutConfigRule` stays open so teams can
+  deploy their own rules.
+- `security-services/DenyBackupDestruction` (opt-in): also denies
+  `backup:UpdateBackupPlan`, `backup:PutBackupVaultNotifications`,
+  `backup:DeleteBackupVaultNotifications` and `ec2:LockSnapshot`.
+- `data-and-compute/ProtectEbsDefaultEncryption`: also denies
+  `ec2:ModifyEbsDefaultKmsKeyId` and `ec2:ResetEbsDefaultKmsKeyId`.
+- Permissions boundary: `DenyRoleChangesOutsideDelegatedPath` also denies
+  `iam:UpdateRole`, `iam:TagRole` and `iam:UntagRole`.
+- Docs overstated the boundary: it closes IAM escalation paths only.
+  README, DESIGN and CONTROLS now name the paths it leaves open
+  (`lambda:UpdateFunctionCode`, `ssm:SendCommand`/`StartSession`,
+  `codebuild:StartBuild` with `buildspecOverride`) and that the trail's S3
+  bucket and KMS key in log-archive are not covered.
+- `ai-agent-iam-auditor` README: documents that the audit is a heuristic
+  and what it misses.
+
+### Added
+
+- `scp-baseline` core: `DenyIdentityProviderChanges`.
+- `ai-ml-guardrails`: `protected_role_name_prefixes` and
+  `sagemaker_lifecycle_config_admin_role_arns` inputs.
+- `bedrock-logging-enforcement`: server access logging for the
+  invocation-log bucket.
+
 ## [0.6.0] - 2026-12-07
 
 Minor, not patch: new module inputs, and stricter validation that rejects

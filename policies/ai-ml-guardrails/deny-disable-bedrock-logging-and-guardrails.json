@@ -21,8 +21,7 @@
       "Condition": {
         "ArnNotLike": {
           "aws:PrincipalArn": [
-            "arn:*:iam::*:role/bedrock-logging-enforcement-bedrock-logging-role",
-            "arn:*:iam::*:role/REPLACE_WITH_ROLE_THAT_SETS_UP_LOGGING"
+            "arn:*:iam::*:role/security-*"
           ]
         }
       }

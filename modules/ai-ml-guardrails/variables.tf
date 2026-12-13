@@ -27,22 +27,47 @@ variable "enable_deny_disable_bedrock_logging_and_guardrails" {
   default     = true
 }
 
+variable "protected_role_name_prefixes" {
+  type        = list(string)
+  description = <<-EOT
+    Role name prefixes that account admins cannot create, re-trust or change,
+    because the scp-baseline core bundle protects them (its
+    protected_role_name_prefixes). Every role this module exempts must fall
+    under one of them: an exemption for an unprotected role passes to any
+    account admin who re-trusts that role. Keep it in step with scp-baseline.
+  EOT
+  default     = ["security-"]
+
+  validation {
+    condition     = length(var.protected_role_name_prefixes) > 0 && alltrue([for p in var.protected_role_name_prefixes : length(trimspace(p)) > 0])
+    error_message = "protected_role_name_prefixes needs at least one entry, and entries cannot be empty."
+  }
+
+  validation {
+    # The exemption lists only require a name that starts with one of these
+    # prefixes, so a wildcard-only prefix would let role/* through.
+    condition     = alltrue([for p in var.protected_role_name_prefixes : !can(regex("^[*?/]+$", p))])
+    error_message = "protected_role_name_prefixes entries cannot be only wildcards; an exemption for role/* would then be accepted and exempt every role."
+  }
+}
+
 variable "bedrock_logging_admin_role_arns" {
   type        = list(string)
   description = <<-EOT
     Role ARN patterns allowed to call bedrock:PutModelInvocationLoggingConfiguration.
-    When set, the logging SCP denies that call to everyone else, so logging
-    can't be redirected or switched to fewer delivery types. Include the
+    The logging SCP denies that call to everyone else, so logging can't be
+    redirected or switched to fewer delivery types. The default allows only
+    roles under the protected security- prefix, which covers the
     bedrock-logging-enforcement Lambda role
-    (arn:*:iam::*:role/bedrock-logging-enforcement-bedrock-logging-role with
-    the default name_prefix) and whatever sets logging up. Empty (default)
-    adds no deny. Wildcards allowed, but not a name made only of wildcards.
-    Give the roles a name under a prefix that account admins cannot change
-    (the scp-baseline core bundle protects security-* by default): an
-    unprotected role listed here can be re-trusted by an account admin, who
-    then inherits the exemption.
+    (security-bedrock-logging-enforcement-logging-role with the default
+    name_prefix); give whatever sets logging up a security- name too.
+    Every role name must start with one of protected_role_name_prefixes.
+    Wildcards allowed, but not a name made only of wildcards.
+    An empty list adds no deny at all: any principal with IAM permission
+    for the call can then point logging elsewhere or turn delivery types
+    off until the enforcement Lambda's next run puts it back.
   EOT
-  default     = []
+  default     = ["arn:*:iam::*:role/security-*"]
 
   validation {
     condition     = alltrue([for arn in var.bedrock_logging_admin_role_arns : can(regex("^arn:[^:]+:iam::[^:]+:role/", arn))])
@@ -58,6 +83,19 @@ variable "bedrock_logging_admin_role_arns" {
       !can(regex(":role/.*[*?]", arn)) || can(regex(":role/[^*?/]{3}", arn))
     ])
     error_message = "Each entry must name specific roles: an exact name (role/ci), or a pattern whose role name (or path) starts with at least 3 characters that are not wildcards, such as arn:*:iam::*:role/security-bedrock-logging-*."
+  }
+
+  # The exemption matches roles by name, so an account admin who can create
+  # or re-trust a role with that name inherits it. Only names under a
+  # protected prefix are safe (same rule as the policies module).
+  validation {
+    condition = alltrue([
+      for arn in var.bedrock_logging_admin_role_arns : anytrue([
+        for prefix in var.protected_role_name_prefixes :
+        startswith(element(split(":role/", arn), 1), prefix)
+      ])
+    ])
+    error_message = "Every role name in bedrock_logging_admin_role_arns must start with one of protected_role_name_prefixes (security- by default), or an account admin could re-trust that role and inherit the exemption."
   }
 }
 
@@ -144,12 +182,40 @@ variable "enable_deny_sagemaker_default_bucket_outside_org" {
 
 variable "enable_lockdown_sagemaker_notebooks" {
   type        = bool
-  description = "Deny SageMaker notebook instances with direct internet access, root access, or no VPC."
+  description = "Deny SageMaker notebook instances with direct internet access, root access, or no VPC, and notebook lifecycle configuration writes outside sagemaker_lifecycle_config_admin_role_arns."
   default     = true
+}
+
+variable "sagemaker_lifecycle_config_admin_role_arns" {
+  type        = list(string)
+  description = <<-EOT
+    Role ARN patterns still allowed to create or update SageMaker notebook
+    instance lifecycle configurations when enable_lockdown_sagemaker_notebooks
+    is true. A lifecycle script runs as root on every notebook that uses it,
+    whatever RootAccess says, so writing one gets around the root-access
+    deny. Every role name must start with one of protected_role_name_prefixes.
+    An empty list adds no deny.
+  EOT
+  default     = ["arn:*:iam::*:role/security-*"]
+
+  validation {
+    condition     = alltrue([for arn in var.sagemaker_lifecycle_config_admin_role_arns : can(regex("^arn:[^:]+:iam::[^:]+:role/", arn))])
+    error_message = "Each entry must be an IAM role ARN pattern (arn:<partition>:iam::<account>:role/<name>)."
+  }
+
+  validation {
+    condition = alltrue([
+      for arn in var.sagemaker_lifecycle_config_admin_role_arns : anytrue([
+        for prefix in var.protected_role_name_prefixes :
+        startswith(element(split(":role/", arn), 1), prefix)
+      ])
+    ])
+    error_message = "Every role name in sagemaker_lifecycle_config_admin_role_arns must start with one of protected_role_name_prefixes (security- by default), or an account admin could re-trust that role and inherit the exemption."
+  }
 }
 
 variable "enable_require_sagemaker_encryption" {
   type        = bool
-  description = "Deny SageMaker notebook instances and training jobs that don't specify a KMS key."
+  description = "Deny SageMaker notebook instances and training, tuning, processing, transform and Autopilot jobs that don't specify a KMS key."
   default     = true
 }

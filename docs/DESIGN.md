@@ -108,6 +108,14 @@ is that nothing but the security pipeline changes logging configuration. An
 organization that wants team-owned trails should scope the CloudTrail
 actions to the org trail ARN.
 
+The statement protects the logging configuration, not the destination. The
+organization trail's S3 bucket and its KMS key live in the log-archive
+account, and their names are set outside this repository, so no SCP here
+names them. Protect them where they live: a bucket policy that denies
+deletes and policy changes outside the security pipeline, Object Lock, and
+a key policy that keeps `kms:ScheduleKeyDeletion`, `kms:DisableKey` and
+`kms:PutKeyPolicy` to the same roles.
+
 ## The boundary allows `*` and removes escalation paths
 
 A permissions boundary is a ceiling, not a grant. `Allow *` in the boundary
@@ -117,8 +125,26 @@ Deny statements close the known ways to climb out of the ceiling:
 1. creating a role or user without the same boundary,
 2. removing the boundary,
 3. editing the boundary policy (new version or default version change),
-4. changing or passing roles outside the delegated path,
+4. changing (policies, trust, session duration, tags) or passing roles
+   outside the delegated path,
 5. touching Organizations or account settings.
+
+These are the IAM escalation paths. The boundary does not close paths that
+run through a service already acting as a more privileged role, because
+none of them calls IAM or `iam:PassRole`:
+
+- `lambda:UpdateFunctionCode` on an existing function whose execution role
+  is an admin role,
+- `ssm:SendCommand` or `ssm:StartSession` on an instance whose profile is
+  an admin role,
+- `codebuild:StartBuild` with `buildspecOverride` on a project whose
+  service role is an admin role.
+
+Denying those actions on `*` would break ordinary deployments of the
+team's own functions, instances and projects, and the boundary cannot tell
+which resource runs as which role. Keep privileged compute out of reach of
+bounded principals (another account, or tags their identity policies
+exclude) or deny those actions on it explicitly.
 
 ### What Access Analyzer caught
 

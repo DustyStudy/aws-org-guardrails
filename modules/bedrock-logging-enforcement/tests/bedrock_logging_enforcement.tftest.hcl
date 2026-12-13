@@ -163,3 +163,42 @@ run "failure_alarms_can_deliver_to_encrypted_topic" {
     error_message = "The topic policy must let exactly the DLQ and errors alarms publish as CloudWatch."
   }
 }
+
+run "invocation_log_bucket_has_server_access_logging" {
+  command = apply
+
+  assert {
+    condition     = aws_s3_bucket_logging.bedrock_logs.target_bucket == aws_s3_bucket.access_logs.id && aws_s3_bucket_logging.bedrock_logs.bucket == aws_s3_bucket.bedrock_logs.id
+    error_message = "Reads and deletes of invocation logs must be recorded in the access-log bucket."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_s3_bucket_policy.access_logs.policy).Statement :
+      try(s.Principal.Service, "") == "logging.s3.amazonaws.com" && try(s.Condition.ArnLike["aws:SourceArn"], "") == aws_s3_bucket.bedrock_logs.arn
+    ])
+    error_message = "Only S3 log delivery for the invocation-log bucket may write access logs."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_s3_bucket_policy.access_logs.policy).Statement :
+      s.Effect == "Deny" && try(s.Condition.Bool["aws:SecureTransport"], "") == "false"
+    ])
+    error_message = "The access-log bucket must deny requests without TLS."
+  }
+}
+
+run "lambda_role_is_under_the_protected_prefix" {
+  command = plan
+
+  assert {
+    condition     = startswith(aws_iam_role.lambda_exec.name, "security-")
+    error_message = "The ai-ml-guardrails logging deny exempts security-* roles by default; the Lambda role must match and stay protected."
+  }
+
+  assert {
+    condition     = length(aws_iam_role.lambda_exec.name) <= 64
+    error_message = "The role name must fit IAM's 64 characters."
+  }
+}

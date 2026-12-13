@@ -13,24 +13,40 @@
       }
     },
     {
-      "Sid": "DenySageMakerTrainingJobWithoutVolumeKMS",
+      "Sid": "DenySageMakerJobWithoutVolumeKMS",
       "Effect": "Deny",
-      "Action": "sagemaker:CreateTrainingJob",
+      "Action": [
+        "sagemaker:CreateAutoMLJob",
+        "sagemaker:CreateAutoMLJobV2",
+        "sagemaker:CreateHyperParameterTuningJob",
+        "sagemaker:CreateProcessingJob",
+        "sagemaker:CreateTrainingJob",
+        "sagemaker:CreateTransformJob"
+      ],
       "Resource": "*",
       "Condition": {
         "Null": {
-          "sagemaker:VolumeKmsKey": "true"
+          "sagemaker:VolumeKmsKey": "true",
+          "sagemaker:VolumeKmsKeyArn": "true"
         }
       }
     },
     {
-      "Sid": "DenySageMakerTrainingJobWithoutOutputKMS",
+      "Sid": "DenySageMakerJobWithoutOutputKMS",
       "Effect": "Deny",
-      "Action": "sagemaker:CreateTrainingJob",
+      "Action": [
+        "sagemaker:CreateAutoMLJob",
+        "sagemaker:CreateAutoMLJobV2",
+        "sagemaker:CreateHyperParameterTuningJob",
+        "sagemaker:CreateProcessingJob",
+        "sagemaker:CreateTrainingJob",
+        "sagemaker:CreateTransformJob"
+      ],
       "Resource": "*",
       "Condition": {
         "Null": {
-          "sagemaker:OutputKmsKey": "true"
+          "sagemaker:OutputKmsKey": "true",
+          "sagemaker:OutputKmsKeyArn": "true"
         }
       }
     }

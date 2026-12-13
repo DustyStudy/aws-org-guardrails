@@ -167,16 +167,44 @@ locals {
         Resource  = local.protected_policy_arns
         Condition = local.exempt
       },
+      {
+        # Protected roles trust existing SAML and OIDC providers, so whoever
+        # rewrites a provider's metadata, thumbprints or audiences can sign
+        # in as them. Creating a provider stays open, as in the boundary.
+        # EKS cluster providers are left out so cluster teardown keeps
+        # working: they are trusted only by service-account roles.
+        Sid    = "DenyIdentityProviderChanges"
+        Effect = "Deny"
+        Action = [
+          "iam:AddClientIDToOpenIDConnectProvider",
+          "iam:DeleteOpenIDConnectProvider",
+          "iam:DeleteSAMLProvider",
+          "iam:RemoveClientIDFromOpenIDConnectProvider",
+          "iam:UpdateOpenIDConnectProviderThumbprint",
+          "iam:UpdateSAMLProvider",
+        ]
+        NotResource = "arn:${local.p}:iam::*:oidc-provider/oidc.eks.*"
+        Condition   = local.exempt
+      },
     ],
     var.deny_iam_user_credentials ? [
       {
+        # The Update actions are in scope because they reactivate a key,
+        # SSH key or certificate that a responder deactivated. IAM has no
+        # condition key for the requested status, so deactivating also
+        # needs an exempt role (or DeleteAccessKey, which stays open).
         Sid    = "DenyIamUserCredentials"
         Effect = "Deny"
         Action = [
           "iam:CreateUser",
           "iam:CreateAccessKey",
           "iam:CreateLoginProfile",
+          "iam:UpdateAccessKey",
           "iam:UpdateLoginProfile",
+          "iam:UpdateSigningCertificate",
+          "iam:UpdateSSHPublicKey",
+          "iam:UploadSigningCertificate",
+          "iam:UploadSSHPublicKey",
         ]
         Resource  = "*"
         Condition = local.exempt
@@ -272,10 +300,16 @@ locals {
         "cloudtrail:UpdateTrail",
         "config:DeleteConfigurationAggregator",
         "config:DeleteConfigurationRecorder",
+        "config:DeleteConfigRule",
+        "config:DeleteConformancePack",
         "config:DeleteDeliveryChannel",
+        "config:DeleteRetentionConfiguration",
+        "config:DeleteServiceLinkedConfigurationRecorder",
+        "config:DisassociateResourceTypes",
         "config:PutConfigurationAggregator",
         "config:PutConfigurationRecorder",
         "config:PutDeliveryChannel",
+        "config:PutRetentionConfiguration",
         "config:StopConfigurationRecorder",
       ]
       Resource  = "*"
@@ -285,17 +319,26 @@ locals {
       # Blinding a detector works as well as disabling it: trusted IP and
       # entity lists, archive and automation rules suppress findings, and
       # single controls can be turned off inside an enabled standard.
+      # Archiving or resolving a finding directly (ArchiveFindings,
+      # BatchUpdateFindings, which also authorizes BatchUpdateFindingsV2, and
+      # both UpdateFindings) mutes it the same way. The organization
+      # configuration, Security Hub configuration policies and cross-Region
+      # aggregators can switch detection off for every member at once.
       Sid    = "ProtectThreatDetection"
       Effect = "Deny"
       Action = [
         "access-analyzer:ApplyArchiveRule",
         "access-analyzer:CreateArchiveRule",
         "access-analyzer:DeleteAnalyzer",
+        "access-analyzer:UpdateAnalyzer",
         "access-analyzer:UpdateArchiveRule",
+        "access-analyzer:UpdateFindings",
+        "guardduty:ArchiveFindings",
         "guardduty:CreateFilter",
         "guardduty:CreateIPSet",
         "guardduty:CreateTrustedEntitySet",
         "guardduty:DeleteDetector",
+        "guardduty:DeleteMalwareProtectionPlan",
         "guardduty:DeleteMembers",
         "guardduty:DeletePublishingDestination",
         "guardduty:DeleteThreatIntelSet",
@@ -306,14 +349,22 @@ locals {
         "guardduty:UpdateDetector",
         "guardduty:UpdateFilter",
         "guardduty:UpdateIPSet",
+        "guardduty:UpdateMalwareProtectionPlan",
+        "guardduty:UpdateMalwareScanSettings",
         "guardduty:UpdateMemberDetectors",
+        "guardduty:UpdateOrganizationConfiguration",
+        "guardduty:UpdatePublishingDestination",
         "guardduty:UpdateThreatIntelSet",
         "guardduty:UpdateTrustedEntitySet",
         "securityhub:BatchDisableStandards",
         "securityhub:BatchUpdateAutomationRules",
+        "securityhub:BatchUpdateFindings",
         "securityhub:BatchUpdateStandardsControlAssociations",
         "securityhub:CreateAutomationRule",
         "securityhub:CreateAutomationRuleV2",
+        "securityhub:DeleteAggregatorV2",
+        "securityhub:DeleteConfigurationPolicy",
+        "securityhub:DeleteFindingAggregator",
         "securityhub:DeleteMembers",
         "securityhub:DisableImportFindingsForProduct",
         "securityhub:DisableSecurityHub",
@@ -321,7 +372,13 @@ locals {
         "securityhub:DisassociateFromAdministratorAccount",
         "securityhub:DisassociateFromMasterAccount",
         "securityhub:DisassociateMembers",
+        "securityhub:StartConfigurationPolicyDisassociation",
+        "securityhub:UpdateAggregatorV2",
         "securityhub:UpdateAutomationRuleV2",
+        "securityhub:UpdateConfigurationPolicy",
+        "securityhub:UpdateFindingAggregator",
+        "securityhub:UpdateFindings",
+        "securityhub:UpdateOrganizationConfiguration",
         "securityhub:UpdateStandardsControl",
       ]
       Resource  = "*"
@@ -336,8 +393,12 @@ locals {
       # EBS and RDS recovery points may run through the customer's backup
       # role, which this SCP would then block. Vault Lock covers those.
       # UnlockSnapshot is in scope because removing an EBS snapshot lock is
-      # the step before deleting the snapshot. UpdateRegionSettings is in
-      # scope because it can opt resource types out of AWS Backup.
+      # the step before deleting the snapshot, and LockSnapshot because it
+      # can shorten a governance-mode lock. UpdateRegionSettings can opt
+      # resource types out of AWS Backup, UpdateBackupPlan can cut a plan's
+      # retention or schedule, and the vault notification calls silence or
+      # retarget the vault's failure and deletion alerts. Denying
+      # LockSnapshot also means new snapshot locks need a listed role.
       Sid    = "DenyBackupDestruction"
       Effect = "Deny"
       Action = [
@@ -347,10 +408,14 @@ locals {
         "backup:DeleteBackupVaultAccessPolicy",
         "backup:DeleteBackupVaultLockConfiguration",
         "backup:DeleteRecoveryPoint",
+        "backup:DeleteBackupVaultNotifications",
         "backup:DisassociateRecoveryPoint",
         "backup:PutBackupVaultAccessPolicy",
+        "backup:PutBackupVaultNotifications",
+        "backup:UpdateBackupPlan",
         "backup:UpdateRecoveryPointLifecycle",
         "backup:UpdateRegionSettings",
+        "ec2:LockSnapshot",
         "ec2:UnlockSnapshot",
       ]
       Resource = "*"
@@ -390,7 +455,7 @@ locals {
     {
       Sid       = "ProtectEbsDefaultEncryption"
       Effect    = "Deny"
-      Action    = ["ec2:DisableEbsEncryptionByDefault"]
+      Action    = ["ec2:DisableEbsEncryptionByDefault", "ec2:ModifyEbsDefaultKmsKeyId", "ec2:ResetEbsDefaultKmsKeyId"]
       Resource  = "*"
       Condition = local.exempt
     },

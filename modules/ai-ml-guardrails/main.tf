@@ -17,8 +17,9 @@ locals {
         },
       ],
       # Put can turn logging off as surely as Delete: point it at another
-      # bucket or drop text delivery. Only the listed roles (the enforcement
-      # Lambda, the pipeline that sets logging up) may still call it.
+      # bucket or drop text delivery. Only the listed roles (by default
+      # security-*, which covers the enforcement Lambda) may still call it.
+      # An empty list is an explicit opt-out and adds no deny.
       length(var.bedrock_logging_admin_role_arns) == 0 ? [] : [{
         Sid       = "DenyReconfigureBedrockInvocationLogging"
         Effect    = "Deny"
@@ -96,7 +97,7 @@ locals {
 
   lockdown_sagemaker_notebooks_content = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         # Both settings default to Enabled when the request leaves them out,
         # so Create must set them to Disabled explicitly (a missing key makes
@@ -130,7 +131,16 @@ locals {
         Resource  = "*"
         Condition = { Null = { "sagemaker:VpcSubnets" = "true" } }
       },
-    ]
+      ],
+      # A lifecycle script runs as root on the notebook whatever RootAccess
+      # says, so only the listed roles may write one.
+      length(var.sagemaker_lifecycle_config_admin_role_arns) == 0 ? [] : [{
+        Sid       = "DenySageMakerLifecycleConfigChanges"
+        Effect    = "Deny"
+        Action    = ["sagemaker:CreateNotebookInstanceLifecycleConfig", "sagemaker:UpdateNotebookInstanceLifecycleConfig"]
+        Resource  = "*"
+        Condition = { ArnNotLike = { "aws:PrincipalArn" = var.sagemaker_lifecycle_config_admin_role_arns } }
+    }])
   })
 
   require_sagemaker_encryption_content = jsonencode({
@@ -144,21 +154,36 @@ locals {
         Condition = { Null = { "sagemaker:VolumeKmsKey" = "true" } }
       },
       {
-        Sid       = "DenySageMakerTrainingJobWithoutVolumeKMS"
+        # Tuning, processing, transform and Autopilot jobs write the same
+        # training data and model artifacts as training jobs. The Service
+        # Authorization Reference lists only the ...Arn keys for these
+        # actions; the older key is proven live for training jobs only. One
+        # Null block ANDs its keys, so a job is denied only when neither is
+        # present.
+        Sid       = "DenySageMakerJobWithoutVolumeKMS"
         Effect    = "Deny"
-        Action    = "sagemaker:CreateTrainingJob"
+        Action    = local.sagemaker_job_actions
         Resource  = "*"
-        Condition = { Null = { "sagemaker:VolumeKmsKey" = "true" } }
+        Condition = { Null = { "sagemaker:VolumeKmsKey" = "true", "sagemaker:VolumeKmsKeyArn" = "true" } }
       },
       {
-        Sid       = "DenySageMakerTrainingJobWithoutOutputKMS"
+        Sid       = "DenySageMakerJobWithoutOutputKMS"
         Effect    = "Deny"
-        Action    = "sagemaker:CreateTrainingJob"
+        Action    = local.sagemaker_job_actions
         Resource  = "*"
-        Condition = { Null = { "sagemaker:OutputKmsKey" = "true" } }
+        Condition = { Null = { "sagemaker:OutputKmsKey" = "true", "sagemaker:OutputKmsKeyArn" = "true" } }
       },
     ]
   })
+
+  sagemaker_job_actions = [
+    "sagemaker:CreateAutoMLJob",
+    "sagemaker:CreateAutoMLJobV2",
+    "sagemaker:CreateHyperParameterTuningJob",
+    "sagemaker:CreateProcessingJob",
+    "sagemaker:CreateTrainingJob",
+    "sagemaker:CreateTransformJob",
+  ]
 
   # SageMaker Python SDK default_bucket() builds a predictable name,
   # sagemaker-<region>-<account-id>, and before 2.257.3 / 3.10.0 never checked

@@ -78,13 +78,30 @@ run "logging_and_guardrail_deletion_are_denied" {
       ])) == toset([
       "bedrock:DeleteModelInvocationLoggingConfiguration",
       "bedrock:DeleteGuardrail",
+      "bedrock:PutModelInvocationLoggingConfiguration",
     ])
-    error_message = "The SCP must deny deleting Bedrock invocation logging and Bedrock Guardrails."
+    error_message = "The SCP must deny deleting Bedrock invocation logging and Bedrock Guardrails, and reconfiguring logging."
   }
 }
 
-run "logging_reconfigure_deny_is_opt_in" {
+run "logging_reconfigure_is_denied_outside_security_roles_by_default" {
   command = plan
+
+  assert {
+    condition = one([
+      for s in jsondecode(aws_organizations_policy.this["deny-disable-bedrock-logging-and-guardrails"].content).Statement :
+      s.Condition.ArnNotLike["aws:PrincipalArn"] if s.Sid == "DenyReconfigureBedrockInvocationLogging"
+    ]) == ["arn:*:iam::*:role/security-*"]
+    error_message = "By default only roles under the protected security- prefix may reconfigure Bedrock logging."
+  }
+}
+
+run "logging_reconfigure_deny_can_be_turned_off" {
+  command = plan
+
+  variables {
+    bedrock_logging_admin_role_arns = []
+  }
 
   assert {
     condition = !contains([
@@ -98,7 +115,7 @@ run "logging_reconfigure_denied_outside_admin_roles" {
   command = plan
 
   variables {
-    bedrock_logging_admin_role_arns = ["arn:*:iam::*:role/bedrock-logging-enforcement-bedrock-logging-role"]
+    bedrock_logging_admin_role_arns = ["arn:*:iam::*:role/security-bedrock-logging-enforcement-logging-role"]
   }
 
   assert {
@@ -110,7 +127,7 @@ run "logging_reconfigure_denied_outside_admin_roles" {
       Effect    = "Deny"
       Action    = "bedrock:PutModelInvocationLoggingConfiguration"
       Resource  = "*"
-      Condition = { ArnNotLike = { "aws:PrincipalArn" = ["arn:*:iam::*:role/bedrock-logging-enforcement-bedrock-logging-role"] } }
+      Condition = { ArnNotLike = { "aws:PrincipalArn" = ["arn:*:iam::*:role/security-bedrock-logging-enforcement-logging-role"] } }
     }
     error_message = "Put must be denied to every principal except the listed admin roles."
   }
@@ -152,12 +169,74 @@ run "logging_admin_accepts_short_exact_names" {
 
   variables {
     # No wildcard in the name: each matches exactly one role.
-    bedrock_logging_admin_role_arns = ["arn:*:iam::*:role/ci", "arn:*:iam::*:role/ml/bedrock-admin"]
+    bedrock_logging_admin_role_arns = ["arn:*:iam::*:role/security-ci"]
   }
 
   assert {
-    condition     = strcontains(aws_organizations_policy.this["deny-disable-bedrock-logging-and-guardrails"].content, "role/ml/bedrock-admin")
+    condition     = strcontains(aws_organizations_policy.this["deny-disable-bedrock-logging-and-guardrails"].content, "role/security-ci")
     error_message = "Exact role names without wildcards should be accepted and rendered."
+  }
+}
+
+# An account admin can re-trust a role outside the protected prefixes and
+# inherit its exemption.
+run "logging_admin_must_be_under_a_protected_prefix" {
+  command = plan
+
+  variables {
+    bedrock_logging_admin_role_arns = ["arn:*:iam::*:role/bedrock-logging-enforcement-bedrock-logging-role"]
+  }
+
+  expect_failures = [var.bedrock_logging_admin_role_arns]
+}
+
+run "logging_admin_under_a_path_is_not_protected" {
+  command = plan
+
+  variables {
+    # scp-baseline protects role/security-*, not role/ml/security-*.
+    bedrock_logging_admin_role_arns = ["arn:*:iam::*:role/ml/security-bedrock-admin"]
+  }
+
+  expect_failures = [var.bedrock_logging_admin_role_arns]
+}
+
+run "protected_prefixes_cannot_be_only_wildcards" {
+  command = plan
+
+  variables {
+    protected_role_name_prefixes    = ["*"]
+    bedrock_logging_admin_role_arns = []
+  }
+
+  expect_failures = [var.protected_role_name_prefixes]
+}
+
+run "lifecycle_config_admin_must_be_under_a_protected_prefix" {
+  command = plan
+
+  variables {
+    sagemaker_lifecycle_config_admin_role_arns = ["arn:*:iam::*:role/data-science-admin"]
+  }
+
+  expect_failures = [var.sagemaker_lifecycle_config_admin_role_arns]
+}
+
+run "lifecycle_config_writes_are_limited_to_security_roles" {
+  command = plan
+
+  assert {
+    condition = one([
+      for s in jsondecode(aws_organizations_policy.this["lockdown-sagemaker-notebooks"].content).Statement :
+      s if s.Sid == "DenySageMakerLifecycleConfigChanges"
+      ]) == {
+      Sid       = "DenySageMakerLifecycleConfigChanges"
+      Effect    = "Deny"
+      Action    = ["sagemaker:CreateNotebookInstanceLifecycleConfig", "sagemaker:UpdateNotebookInstanceLifecycleConfig"]
+      Resource  = "*"
+      Condition = { ArnNotLike = { "aws:PrincipalArn" = ["arn:*:iam::*:role/security-*"] } }
+    }
+    error_message = "Lifecycle scripts run as root, so only security- roles may write them."
   }
 }
 
@@ -182,8 +261,9 @@ run "notebooks_need_vpc_no_internet_no_root" {
       "DenySageMakerRootAccess",
       "DenySageMakerRootAccessOnUpdate",
       "DenySageMakerNotebookWithoutVPC",
+      "DenySageMakerLifecycleConfigChanges",
     ])
-    error_message = "The notebook SCP must deny direct internet access, root access and notebooks outside a VPC."
+    error_message = "The notebook SCP must deny direct internet access, root access, notebooks outside a VPC and lifecycle config writes."
   }
 
   assert {
@@ -213,7 +293,9 @@ run "sagemaker_requires_kms_keys" {
       keys(s.Condition.Null)
       ])) == toset([
       "sagemaker:VolumeKmsKey",
+      "sagemaker:VolumeKmsKeyArn",
       "sagemaker:OutputKmsKey",
+      "sagemaker:OutputKmsKeyArn",
     ])
     error_message = "Notebooks and training jobs without a volume or output KMS key must be denied."
   }
@@ -436,10 +518,6 @@ run "standalone_json_matches_module" {
       "REPLACE_WITH_ALLOWED_MODEL_PATTERN_1",
       "REPLACE_WITH_ALLOWED_MODEL_PATTERN_2",
     ]
-    bedrock_logging_admin_role_arns = [
-      "arn:*:iam::*:role/bedrock-logging-enforcement-bedrock-logging-role",
-      "arn:*:iam::*:role/REPLACE_WITH_ROLE_THAT_SETS_UP_LOGGING",
-    ]
   }
 
   assert {
@@ -463,7 +541,7 @@ run "govcloud_exemption_arns_render" {
     enable_deny_bedrock_global_cross_region_inference = true
     allowed_bedrock_model_patterns                    = ["anthropic.claude*", "amazon.titan*"]
     bedrock_iam_user_exempt_principal_arns            = ["arn:aws-us-gov:iam::*:user/legacy-bedrock-*"]
-    bedrock_logging_admin_role_arns                   = ["arn:aws-us-gov:iam::*:role/govcloud-org-bedrock-logging"]
+    bedrock_logging_admin_role_arns                   = ["arn:aws-us-gov:iam::*:role/security-govcloud-bedrock-logging"]
   }
 
   assert {
@@ -475,7 +553,7 @@ run "govcloud_exemption_arns_render" {
 
   assert {
     condition = jsondecode(aws_organizations_policy.this["deny-disable-bedrock-logging-and-guardrails"].content).Statement[2].Condition.ArnNotLike == {
-      "aws:PrincipalArn" = ["arn:aws-us-gov:iam::*:role/govcloud-org-bedrock-logging"]
+      "aws:PrincipalArn" = ["arn:aws-us-gov:iam::*:role/security-govcloud-bedrock-logging"]
     }
     error_message = "A GovCloud logging admin role must render as given."
   }
