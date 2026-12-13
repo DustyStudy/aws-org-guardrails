@@ -3,6 +3,7 @@
 [![CI](https://github.com/DustyStudy/aws-org-guardrails/actions/workflows/ci.yml/badge.svg)](https://github.com/DustyStudy/aws-org-guardrails/actions/workflows/ci.yml)
 [![Security Scan](https://github.com/DustyStudy/aws-org-guardrails/actions/workflows/security-scan.yml/badge.svg)](https://github.com/DustyStudy/aws-org-guardrails/actions/workflows/security-scan.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/DustyStudy/aws-org-guardrails/badge)](https://scorecard.dev/viewer/?uri=github.com/DustyStudy/aws-org-guardrails)
 
 Terraform modules for AWS Organizations guardrails: service control policies,
 a permissions boundary for delegated IAM, and IAM Identity Center permission
