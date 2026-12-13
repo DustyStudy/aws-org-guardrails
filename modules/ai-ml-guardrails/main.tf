@@ -155,19 +155,23 @@ locals {
       },
       {
         # Tuning, processing, transform and Autopilot jobs write the same
-        # training data and model artifacts as training jobs.
+        # training data and model artifacts as training jobs. The Service
+        # Authorization Reference lists only the ...Arn keys for these
+        # actions; the older key is proven live for training jobs only. One
+        # Null block ANDs its keys, so a job is denied only when neither is
+        # present.
         Sid       = "DenySageMakerJobWithoutVolumeKMS"
         Effect    = "Deny"
         Action    = local.sagemaker_job_actions
         Resource  = "*"
-        Condition = { Null = { "sagemaker:VolumeKmsKey" = "true" } }
+        Condition = { Null = { "sagemaker:VolumeKmsKey" = "true", "sagemaker:VolumeKmsKeyArn" = "true" } }
       },
       {
         Sid       = "DenySageMakerJobWithoutOutputKMS"
         Effect    = "Deny"
         Action    = local.sagemaker_job_actions
         Resource  = "*"
-        Condition = { Null = { "sagemaker:OutputKmsKey" = "true" } }
+        Condition = { Null = { "sagemaker:OutputKmsKey" = "true", "sagemaker:OutputKmsKeyArn" = "true" } }
       },
     ]
   })

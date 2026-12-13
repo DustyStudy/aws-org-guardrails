@@ -137,6 +137,8 @@ def test_root_deny_is_partition_specific(govcloud):
         "iam:UpdateAccessKey",
         "iam:UploadSSHPublicKey",
         "iam:UploadSigningCertificate",
+        "iam:UpdateSSHPublicKey",
+        "iam:UpdateSigningCertificate",
     ],
 )
 def test_long_lived_iam_user_credentials_are_denied(commercial, action):
@@ -339,6 +341,12 @@ def test_pipeline_can_maintain_protected_roles(commercial):
         "guardduty:DeleteMalwareProtectionPlan",
         "guardduty:UpdateOrganizationConfiguration",
         "securityhub:BatchUpdateFindings",
+        "securityhub:UpdateFindings",
+        "securityhub:UpdateFindingAggregator",
+        "securityhub:DeleteFindingAggregator",
+        "securityhub:UpdateAggregatorV2",
+        "securityhub:DeleteAggregatorV2",
+        "guardduty:UpdateMalwareScanSettings",
         "securityhub:UpdateOrganizationConfiguration",
         "securityhub:UpdateConfigurationPolicy",
         "securityhub:DeleteConfigurationPolicy",
@@ -527,6 +535,7 @@ BACKUP_DESTRUCTION = [
     ("backup:UpdateRegionSettings", "*"),
     ("backup:UpdateBackupPlan", "*"),
     ("backup:DeleteBackupVaultNotifications", VAULT),
+    ("backup:PutBackupVaultNotifications", VAULT),
     ("ec2:UnlockSnapshot", RECOVERY_POINT),
     # LockSnapshot can shorten a governance-mode lock, so locking also moves
     # to the backup roles.

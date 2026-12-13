@@ -189,10 +189,10 @@ locals {
     ],
     var.deny_iam_user_credentials ? [
       {
-        # UpdateAccessKey is in scope because it reactivates a key that a
-        # responder deactivated; responders deactivate keys from an exempt
-        # role. SSH keys and signing certificates are long-term credentials
-        # too (CodeCommit SSH, SOAP signing).
+        # The Update actions are in scope because they reactivate a key,
+        # SSH key or certificate that a responder deactivated. IAM has no
+        # condition key for the requested status, so deactivating also
+        # needs an exempt role (or DeleteAccessKey, which stays open).
         Sid    = "DenyIamUserCredentials"
         Effect = "Deny"
         Action = [
@@ -201,6 +201,8 @@ locals {
           "iam:CreateLoginProfile",
           "iam:UpdateAccessKey",
           "iam:UpdateLoginProfile",
+          "iam:UpdateSigningCertificate",
+          "iam:UpdateSSHPublicKey",
           "iam:UploadSigningCertificate",
           "iam:UploadSSHPublicKey",
         ]
@@ -318,9 +320,10 @@ locals {
       # entity lists, archive and automation rules suppress findings, and
       # single controls can be turned off inside an enabled standard.
       # Archiving or resolving a finding directly (ArchiveFindings,
-      # BatchUpdateFindings, UpdateFindings) mutes it the same way, and the
-      # organization configuration and Security Hub configuration policies
-      # can switch detection off for every member at once.
+      # BatchUpdateFindings, which also authorizes BatchUpdateFindingsV2, and
+      # both UpdateFindings) mutes it the same way. The organization
+      # configuration, Security Hub configuration policies and cross-Region
+      # aggregators can switch detection off for every member at once.
       Sid    = "ProtectThreatDetection"
       Effect = "Deny"
       Action = [
@@ -347,6 +350,7 @@ locals {
         "guardduty:UpdateFilter",
         "guardduty:UpdateIPSet",
         "guardduty:UpdateMalwareProtectionPlan",
+        "guardduty:UpdateMalwareScanSettings",
         "guardduty:UpdateMemberDetectors",
         "guardduty:UpdateOrganizationConfiguration",
         "guardduty:UpdatePublishingDestination",
@@ -358,7 +362,9 @@ locals {
         "securityhub:BatchUpdateStandardsControlAssociations",
         "securityhub:CreateAutomationRule",
         "securityhub:CreateAutomationRuleV2",
+        "securityhub:DeleteAggregatorV2",
         "securityhub:DeleteConfigurationPolicy",
+        "securityhub:DeleteFindingAggregator",
         "securityhub:DeleteMembers",
         "securityhub:DisableImportFindingsForProduct",
         "securityhub:DisableSecurityHub",
@@ -367,8 +373,11 @@ locals {
         "securityhub:DisassociateFromMasterAccount",
         "securityhub:DisassociateMembers",
         "securityhub:StartConfigurationPolicyDisassociation",
+        "securityhub:UpdateAggregatorV2",
         "securityhub:UpdateAutomationRuleV2",
         "securityhub:UpdateConfigurationPolicy",
+        "securityhub:UpdateFindingAggregator",
+        "securityhub:UpdateFindings",
         "securityhub:UpdateOrganizationConfiguration",
         "securityhub:UpdateStandardsControl",
       ]
@@ -387,8 +396,9 @@ locals {
       # the step before deleting the snapshot, and LockSnapshot because it
       # can shorten a governance-mode lock. UpdateRegionSettings can opt
       # resource types out of AWS Backup, UpdateBackupPlan can cut a plan's
-      # retention or schedule, and DeleteBackupVaultNotifications silences
-      # the vault's failure and deletion alerts.
+      # retention or schedule, and the vault notification calls silence or
+      # retarget the vault's failure and deletion alerts. Denying
+      # LockSnapshot also means new snapshot locks need a listed role.
       Sid    = "DenyBackupDestruction"
       Effect = "Deny"
       Action = [
@@ -401,6 +411,7 @@ locals {
         "backup:DeleteBackupVaultNotifications",
         "backup:DisassociateRecoveryPoint",
         "backup:PutBackupVaultAccessPolicy",
+        "backup:PutBackupVaultNotifications",
         "backup:UpdateBackupPlan",
         "backup:UpdateRecoveryPointLifecycle",
         "backup:UpdateRegionSettings",

@@ -76,6 +76,18 @@ while `enable_lockdown_sagemaker_notebooks` is on. A lifecycle script runs
 as root on every notebook that uses it, whatever `RootAccess` says. Studio
 lifecycle configurations (`CreateStudioLifecycleConfig`) are not covered.
 
+`enable_require_sagemaker_encryption` denies notebooks, and training,
+hyperparameter tuning, processing, transform and Autopilot (V1 and V2)
+jobs, that do not name a volume and an output KMS key. Instance types with
+local NVMe storage (for example `ml.p4d`, `ml.p5`, `ml.g5`, `ml.trn1` and
+the `*d` types) do not accept a volume KMS key, so jobs on them are denied
+too; run them from an account this policy does not cover. Labeling,
+compilation, model monitoring, inference recommendation and optimization
+jobs are not covered. Only training jobs have been probed live; the job
+statements match the older `sagemaker:VolumeKmsKey`/`OutputKmsKey` keys or
+the `...Arn` keys the Service Authorization Reference lists, and deny only
+when both are missing.
+
 `enable_deny_sagemaker_default_bucket_outside_org` is off by default.
 Before turning it on, check S3 data events for buckets named
 `sagemaker-<region>-<account-id>` that belong to an account outside the

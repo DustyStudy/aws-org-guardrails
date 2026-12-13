@@ -293,7 +293,9 @@ run "sagemaker_requires_kms_keys" {
       keys(s.Condition.Null)
       ])) == toset([
       "sagemaker:VolumeKmsKey",
+      "sagemaker:VolumeKmsKeyArn",
       "sagemaker:OutputKmsKey",
+      "sagemaker:OutputKmsKeyArn",
     ])
     error_message = "Notebooks and training jobs without a volume or output KMS key must be denied."
   }

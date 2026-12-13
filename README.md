@@ -94,11 +94,11 @@ the guardrail protects.
 | | Deny creating, changing or passing protected roles (`OrganizationAccountAccessRole`, `security-*`); every exempt role must be protected | Yes |
 | | Deny creating or changing customer managed policies named with a protected prefix; name policies attached to protected roles that way | Yes |
 | | Deny changing existing SAML and OIDC identity providers that protected roles may trust (EKS cluster OIDC providers are left out) | Yes |
-| | Deny creating IAM users, access keys, console passwords, SSH public keys and signing certificates, or reactivating access keys (optional) | Yes |
+| | Deny creating IAM users, access keys, console passwords, SSH public keys and signing certificates, or changing their status (reactivation; deactivation needs an exempt role) (optional) | Yes |
 | | Deny creating or resetting service-specific credentials: Bedrock API keys, CodeCommit Git credentials, Keyspaces passwords (optional, off by default) | Yes |
 | | Deny every Amazon SES action to IAM users (optional, off by default; listed SMTP users keep it) | Own user list |
-| `security-services` | Deny stopping or changing CloudTrail trails, CloudTrail Lake event data stores, Insights, and AWS Config recording, delivery channels, aggregators, retention, rules and conformance packs | Yes |
-| | Deny disabling or muting GuardDuty (suppression filters, archiving findings, trusted IP and entity lists, threat-intel sets, publishing destinations, malware protection plans, member monitoring, protection features and the organization configuration), Security Hub (members, single controls, automation rules, updating findings, product finding imports, the organization configuration and configuration policies) and Access Analyzer (archive rules, updating findings and analyzers) | Yes |
+| `security-services` | Deny stopping or changing CloudTrail trails, CloudTrail Lake event data stores, Insights, and AWS Config recording, delivery channels, aggregators and retention, and deleting Config rules and conformance packs | Yes |
+| | Deny disabling or muting GuardDuty (suppression filters, archiving findings, trusted IP and entity lists, threat-intel sets, publishing destinations, malware protection plans, member monitoring, protection features and the organization configuration), Security Hub (members, single controls, automation rules, updating findings, cross-Region aggregators, product finding imports, the organization configuration and configuration policies) and Access Analyzer (archive rules, updating findings and analyzers) | Yes |
 | `data-and-compute` | Deny disabling EBS encryption by default or changing its default KMS key | Yes |
 | | Deny changing the account-level S3 Block Public Access | Yes |
 | | Deny launching instances without IMDSv2 | No |
