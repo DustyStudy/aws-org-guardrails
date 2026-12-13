@@ -215,7 +215,6 @@ resource "aws_s3_bucket_logging" "bedrock_logs" {
 # prompts and completions. S3 cannot deliver access logs to an SSE-KMS
 # bucket, so this one uses SSE-S3.
 #trivy:ignore:AWS-0089 The access-log bucket does not log to itself.
-#trivy:ignore:AWS-0132 S3 log delivery supports SSE-S3 only.
 resource "aws_s3_bucket" "access_logs" {
   # checkov:skip=CKV_AWS_18: The access-log bucket does not log to itself.
   # checkov:skip=CKV_AWS_144: Cross-region replication omitted, as for the log bucket.
@@ -241,6 +240,8 @@ resource "aws_s3_bucket_versioning" "access_logs" {
   }
 }
 
+# Server access log delivery supports SSE-S3 target buckets only, not SSE-KMS.
+#trivy:ignore:AWS-0132 S3 server access log delivery supports SSE-S3 only.
 resource "aws_s3_bucket_server_side_encryption_configuration" "access_logs" {
   bucket = aws_s3_bucket.access_logs.id
   rule {
