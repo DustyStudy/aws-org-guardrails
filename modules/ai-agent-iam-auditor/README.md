@@ -88,6 +88,33 @@ turn the new rules off, set `sensitive_unscoped_actions = []` and remove
 `bedrock-agentcore.amazonaws.com` from `ai_service_principals`;
 customer-managed policies are still evaluated by the older rules.
 
+## Limits: a heuristic, not an access analysis
+
+`audit_ai_agent_iam_roles.py` matches a few known-bad statement shapes. It
+does not compute what a role can actually do, so a clean run does not mean
+a role cannot escalate. It misses, among others:
+
+- **Partial wildcards on a sensitive service.** The service-wide rule
+  fires on `iam:*`, not on `iam:Put*`, `iam:*Policy` or `s3:*Object`.
+  Partial wildcards are caught only where they match an entry in
+  `sensitive_unscoped_actions`.
+- **IAM write actions that grant more.** `iam:PutRolePolicy`,
+  `iam:AttachRolePolicy`, `iam:CreatePolicyVersion` and the user and group
+  equivalents are not flagged unless they come from `iam:*` or are listed
+  in `sensitive_unscoped_actions`.
+- **Combinations.** `iam:PassRole` together with `lambda:CreateFunction`
+  (or `UpdateFunctionCode`), `ec2:RunInstances`, `glue:CreateDevEndpoint`
+  and similar is an escalation path even when each statement looks narrow.
+  Statements are judged one at a time.
+- Conditions, permissions boundaries, SCPs and resource policies, which
+  can make a flagged statement harmless or an unflagged one dangerous.
+
+To widen the net, add the actions that matter to you (for example
+`iam:PutRolePolicy`, `iam:AttachRolePolicy`, `iam:PassRole`) to
+`sensitive_unscoped_actions`. For a full answer, run IAM Access Analyzer
+unused-access and policy checks, or a graph tool such as PMapper, on the
+roles this auditor reports.
+
 ## Usage
 
 ```hcl

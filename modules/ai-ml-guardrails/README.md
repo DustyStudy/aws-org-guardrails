@@ -39,27 +39,42 @@ exact user name with no `*` or `?` (`user/bi`) is accepted; a pattern
 whose user name (or path) does not start with at least three non-wildcard
 characters (`user/*`, `user/*-*`) is rejected.
 
-`bedrock_logging_admin_role_arns` is empty by default, which leaves
-Bedrock invocation logging reconfigurable by anyone with IAM permission.
-List the roles that may call `PutModelInvocationLoggingConfiguration`,
-including the `bedrock-logging-enforcement` Lambda role, and everyone else
-is denied:
+`bedrock_logging_admin_role_arns` defaults to
+`["arn:*:iam::*:role/security-*"]`: only roles under the protected
+`security-` prefix may call `PutModelInvocationLoggingConfiguration`, and
+everyone else is denied. That covers the `bedrock-logging-enforcement`
+Lambda role (`security-bedrock-logging-enforcement-logging-role` with the
+default `name_prefix`). Give whatever first sets logging up a `security-`
+name too, or narrow the list:
 
 ```hcl
   bedrock_logging_admin_role_arns = [
-    "arn:*:iam::*:role/bedrock-logging-enforcement-bedrock-logging-role",
+    "arn:*:iam::*:role/security-bedrock-logging-enforcement-logging-role",
+    "arn:*:iam::*:role/security-platform-deploy",
   ]
 ```
 
-An exact role name with no `*` or `?` (`role/ci`) is accepted; a pattern
-whose role name (or path) does not start with at least three non-wildcard
-characters (`role/*`, `role/*-*`) is rejected, because it would exempt
-nearly every role. This module does not protect the listed roles
-themselves: an account admin who can change an exempt role's trust policy
-can assume it and reconfigure logging. Give those roles a name under a
-prefix that only your exempt principals may change (the `scp-baseline`
-core bundle protects `security-*` by default; set the Lambda module's
-`name_prefix` to match) and list that name here.
+Every role name must start with one of `protected_role_name_prefixes`
+(default `["security-"]`, the prefix the `scp-baseline` core bundle
+protects; keep the two in step). An exemption for a role outside it would
+pass to any account admin who re-trusts that role. A pattern whose role
+name (or path) does not start with at least three non-wildcard characters
+(`role/*`, `role/*-*`) is rejected too. Roles under a path
+(`role/ml/security-x`) are rejected, because the core bundle protects
+`role/security-*` only.
+
+An empty list (`bedrock_logging_admin_role_arns = []`) adds no deny: any
+principal with IAM permission for the call can then point logging at
+another bucket or switch delivery types off, and only the enforcement
+Lambda's next run puts it back. Use it only while moving the role that
+sets logging up under the protected prefix.
+
+`sagemaker_lifecycle_config_admin_role_arns` (default
+`["arn:*:iam::*:role/security-*"]`, same prefix rule) lists the roles that
+may still create or update notebook instance lifecycle configurations
+while `enable_lockdown_sagemaker_notebooks` is on. A lifecycle script runs
+as root on every notebook that uses it, whatever `RootAccess` says. Studio
+lifecycle configurations (`CreateStudioLifecycleConfig`) are not covered.
 
 `enable_deny_sagemaker_default_bucket_outside_org` is off by default.
 Before turning it on, check S3 data events for buckets named

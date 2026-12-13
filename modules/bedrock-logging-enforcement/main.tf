@@ -101,11 +101,7 @@ resource "aws_sqs_queue" "dlq" {
   message_retention_seconds = 1209600
 }
 
-#trivy:ignore:AWS-0089 Starter template; see the CKV_AWS_18 skip below.
 resource "aws_s3_bucket" "bedrock_logs" {
-  # checkov:skip=CKV_AWS_18: Server access logging omitted for this
-  # starter template - add an access-log bucket like the one in
-  # fedramp-terraform-library's org-cloudtrail module if required.
   # checkov:skip=CKV_AWS_144: Cross-region replication omitted for this
   # starter template - add if your compliance regime requires geographic
   # redundancy.
@@ -209,6 +205,103 @@ resource "aws_s3_bucket_policy" "bedrock_logs" {
   })
 }
 
+resource "aws_s3_bucket_logging" "bedrock_logs" {
+  bucket        = aws_s3_bucket.bedrock_logs.id
+  target_bucket = aws_s3_bucket.access_logs.id
+  target_prefix = "bedrock-invocation-logs/"
+}
+
+# Server access logs for the invocation-log bucket: who read or deleted the
+# prompts and completions. S3 cannot deliver access logs to an SSE-KMS
+# bucket, so this one uses SSE-S3.
+#trivy:ignore:AWS-0089 The access-log bucket does not log to itself.
+#trivy:ignore:AWS-0132 S3 log delivery supports SSE-S3 only.
+resource "aws_s3_bucket" "access_logs" {
+  # checkov:skip=CKV_AWS_18: The access-log bucket does not log to itself.
+  # checkov:skip=CKV_AWS_144: Cross-region replication omitted, as for the log bucket.
+  # checkov:skip=CKV_AWS_145: S3 server access log delivery supports SSE-S3 only.
+  # checkov:skip=CKV2_AWS_62: Event notifications are not needed for access logs.
+  # checkov:skip=CKV_AWS_19: Encryption is configured in the separate SSE resource below.
+  # checkov:skip=CKV_AWS_21: Versioning is configured in the separate versioning resource below.
+  bucket = "${var.name_prefix}-access-logs-${data.aws_caller_identity.current.account_id}"
+}
+
+resource "aws_s3_bucket_public_access_block" "access_logs" {
+  bucket                  = aws_s3_bucket.access_logs.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_versioning" "access_logs" {
+  bucket = aws_s3_bucket.access_logs.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "access_logs" {
+  bucket = aws_s3_bucket.access_logs.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "access_logs" {
+  bucket = aws_s3_bucket.access_logs.id
+
+  rule {
+    id     = "ExpireOldLogs"
+    status = "Enabled"
+
+    expiration {
+      days = 365
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days = 30
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "access_logs" {
+  bucket = aws_s3_bucket.access_logs.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "AllowServerAccessLogDelivery"
+        Effect    = "Allow"
+        Principal = { Service = "logging.s3.amazonaws.com" }
+        Action    = "s3:PutObject"
+        Resource  = "${aws_s3_bucket.access_logs.arn}/*"
+        Condition = {
+          StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+          ArnLike      = { "aws:SourceArn" = aws_s3_bucket.bedrock_logs.arn }
+        }
+      },
+      {
+        Sid       = "DenyInsecureTransport"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:*"
+        Resource  = [aws_s3_bucket.access_logs.arn, "${aws_s3_bucket.access_logs.arn}/*"]
+        Condition = {
+          Bool = { "aws:SecureTransport" = "false" }
+        }
+      },
+    ]
+  })
+}
+
 resource "aws_cloudwatch_log_group" "bedrock_logs" {
   name              = "${var.name_prefix}-bedrock-invocation-logs"
   retention_in_days = 365
@@ -247,7 +340,10 @@ resource "aws_iam_role_policy" "bedrock_to_cloudwatch" {
 }
 
 resource "aws_iam_role" "lambda_exec" {
-  name = "${var.name_prefix}-bedrock-logging-role"
+  # Under the security- prefix that scp-baseline protects, because the
+  # ai-ml-guardrails logging deny exempts security-* roles by default: an
+  # unprotected name could be re-trusted by an account admin.
+  name = "security-${var.name_prefix}-logging-role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"

@@ -83,8 +83,9 @@ versioned log bucket has no `force_destroy`. In order:
    `DeleteModelInvocationLoggingConfiguration` has no principal exemption
    (`bedrock_logging_admin_role_arns` covers only the Put).
 2. `aws bedrock delete-model-invocation-logging-configuration --region <region>`
-3. Delete every object version and delete marker in the log bucket
-   (`aws s3api list-object-versions`, then `aws s3api delete-objects`).
+3. Delete every object version and delete marker in the log bucket and
+   the access-log bucket (`aws s3api list-object-versions`, then
+   `aws s3api delete-objects`).
 4. Destroy the module with Terraform (plan the destroy first).
 5. Reattach the SCP.
 
@@ -101,7 +102,11 @@ versioned log bucket has no `force_destroy`. In order:
 ## Notes
 
 - The S3 destination bucket uses SSE-KMS with the module's rotating CMK
-  and denies any request that is not over TLS.
+  and denies any request that is not over TLS. Its server access logs go
+  to `<name_prefix>-access-logs-<account-id>`, which uses SSE-S3 (S3 log
+  delivery does not support SSE-KMS), accepts writes only from S3 log
+  delivery for the invocation-log bucket, and expires logs after 365 days.
+  Empty it as well as the log bucket before a destroy.
   The key policy lets `bedrock.amazonaws.com` call `kms:GenerateDataKey`
   for this account's Bedrock resources only, as the
   [Bedrock docs](https://docs.aws.amazon.com/bedrock/latest/userguide/model-invocation-logging.html#setup-s3-destination)
@@ -111,7 +116,14 @@ versioned log bucket has no `force_destroy`. In order:
 - Pair this with [`ai-ml-guardrails`](../ai-ml-guardrails/)'s
   `deny-disable-bedrock-logging-and-guardrails` SCP: the SCP prevents the
   config from being deleted outright, this catches drift and restores it
-  if it happens anyway. Set that module's `bedrock_logging_admin_role_arns`
-  to include this Lambda's role
-  (`<name_prefix>-bedrock-logging-role`) and the SCP also blocks everyone
-  else from reconfiguring logging, without blocking the restore.
+  if it happens anyway. This Lambda's role is
+  `security-<name_prefix>-logging-role`, under the `security-` prefix that
+  module's `bedrock_logging_admin_role_arns` exempts by default and the
+  `scp-baseline` core bundle protects, so the SCP blocks everyone else
+  from reconfiguring logging without blocking the restore.
+- Because the role is under a protected prefix, only an exempt principal
+  (the security pipeline or break-glass role) can create it or pass it to
+  Lambda in accounts where `scp-baseline`'s core bundle is attached.
+  Deploy this module from that pipeline. Upgrading from a release where
+  the role was `<name_prefix>-bedrock-logging-role` replaces the role and
+  updates the function in place.

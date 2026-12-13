@@ -93,12 +93,13 @@ the guardrail protects.
 | | Deny everything to the member account root user (centralized root access sessions from `sts:AssumeRoot` are not denied) | No |
 | | Deny creating, changing or passing protected roles (`OrganizationAccountAccessRole`, `security-*`); every exempt role must be protected | Yes |
 | | Deny creating or changing customer managed policies named with a protected prefix; name policies attached to protected roles that way | Yes |
-| | Deny creating IAM users, access keys and console passwords (optional) | Yes |
+| | Deny changing existing SAML and OIDC identity providers that protected roles may trust (EKS cluster OIDC providers are left out) | Yes |
+| | Deny creating IAM users, access keys, console passwords, SSH public keys and signing certificates, or reactivating access keys (optional) | Yes |
 | | Deny creating or resetting service-specific credentials: Bedrock API keys, CodeCommit Git credentials, Keyspaces passwords (optional, off by default) | Yes |
 | | Deny every Amazon SES action to IAM users (optional, off by default; listed SMTP users keep it) | Own user list |
-| `security-services` | Deny stopping or changing CloudTrail trails, CloudTrail Lake event data stores, Insights, and AWS Config recording, delivery channels and aggregators | Yes |
-| | Deny disabling or muting GuardDuty (suppression filters, trusted IP and entity lists, threat-intel sets, publishing destinations, member monitoring and protection features), Security Hub (members, single controls, automation rules, product finding imports) and Access Analyzer (archive rules) | Yes |
-| `data-and-compute` | Deny disabling EBS encryption by default | Yes |
+| `security-services` | Deny stopping or changing CloudTrail trails, CloudTrail Lake event data stores, Insights, and AWS Config recording, delivery channels, aggregators, retention, rules and conformance packs | Yes |
+| | Deny disabling or muting GuardDuty (suppression filters, archiving findings, trusted IP and entity lists, threat-intel sets, publishing destinations, malware protection plans, member monitoring, protection features and the organization configuration), Security Hub (members, single controls, automation rules, updating findings, product finding imports, the organization configuration and configuration policies) and Access Analyzer (archive rules, updating findings and analyzers) | Yes |
+| `data-and-compute` | Deny disabling EBS encryption by default or changing its default KMS key | Yes |
 | | Deny changing the account-level S3 Block Public Access | Yes |
 | | Deny launching instances without IMDSv2 | No |
 | | Deny launching instances with an IMDS hop limit other than 1, so bridge-networked containers cannot fetch the instance role's credentials (optional, off by default; Auto Scaling and EKS managed node group launches are not covered) | Yes |
@@ -111,7 +112,7 @@ application teams and pipelines) can do:
 
 - Any role or user they create must carry the same boundary.
 - They cannot remove the boundary or edit the boundary policy.
-- They can only create, change, re-bound or `PassRole` roles under a delegated path (`/workload/` by default).
+- They can only create, change (including session duration and tags), re-bound or `PassRole` roles under a delegated path (`/workload/` by default).
 - They can only change IAM users and customer managed policies (new versions, deletion) under the same path, so they cannot take over an existing user or rewrite a policy attached to an admin role. IAM groups are out of bounds entirely.
 - They cannot change the policies or trust policy of any role or user that does not carry this boundary, even under the delegated path. `PassRole` and access-key creation cannot be checked that way, so keep only bounded principals under the delegated path.
 - They can only create service-linked roles for a listed set of services.
@@ -191,6 +192,21 @@ Trivy and Gitleaks.
   GovCloud allows 10 SCPs per target and 10,240 characters per SCP, the same
   as commercial.
 - SCPs do not restrict service-linked roles or the management account.
+- The permissions boundary closes IAM escalation paths only. A bounded
+  principal can still act as a more privileged role through a service that
+  already runs as it: `lambda:UpdateFunctionCode` on an existing function
+  whose execution role is an admin role, `ssm:SendCommand` or
+  `ssm:StartSession` on an instance whose profile is an admin role, and
+  `codebuild:StartBuild` with `buildspecOverride` on a project whose
+  service role is an admin role. None of these needs `iam:PassRole`. Keep
+  compute that runs as a privileged role in accounts or under tags that
+  bounded principals cannot reach, or deny those actions on it in their
+  identity policies.
+- `ProtectAuditLogging` protects the trail and recorder settings, not where
+  they deliver. The organization trail's S3 bucket and KMS key in the
+  log-archive account are not covered by these SCPs: protect them with the
+  bucket policy, the key policy, Object Lock and by keeping log-archive
+  administration to the security pipeline.
 - The permissions boundary does not limit `sts:AssumeRole`. A bounded
   principal can assume a same-account role that is not bounded if that
   role's trust policy allows the account (CDK bootstrap roles do, for

@@ -117,6 +117,8 @@ locals {
       # Roles outside the delegated path (admin roles, security tooling) can
       # be neither changed nor handed to a service via PassRole. Swapping
       # their boundary for this one would widen a stricter one.
+      # UpdateRole can raise an admin role's maximum session duration, and
+      # tags can feed ABAC conditions in other policies.
       Sid    = "DenyRoleChangesOutsideDelegatedPath"
       Effect = "Deny"
       Action = [
@@ -128,7 +130,10 @@ locals {
         "iam:PassRole",
         "iam:PutRolePermissionsBoundary",
         "iam:PutRolePolicy",
+        "iam:TagRole",
+        "iam:UntagRole",
         "iam:UpdateAssumeRolePolicy",
+        "iam:UpdateRole",
       ]
       NotResource = local.delegated_arn
     },

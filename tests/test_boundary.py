@@ -111,6 +111,10 @@ def test_admin_roles_cannot_be_modified(commercial):
         "iam:PutRolePolicy",
         "iam:UpdateAssumeRolePolicy",
         "iam:DeleteRole",
+        # Session duration and ABAC tags of an admin role.
+        "iam:UpdateRole",
+        "iam:TagRole",
+        "iam:UntagRole",
     ):
         ctx = {"iam:PermissionsBoundary": BOUNDARY_ARN}
         assert decide(commercial, action, ADMIN_ROLE, **ctx) is Decision.EXPLICIT_DENY

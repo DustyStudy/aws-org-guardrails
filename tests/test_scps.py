@@ -128,7 +128,17 @@ def test_root_deny_is_partition_specific(govcloud):
     assert decide(govcloud, req("s3:ListAllMyBuckets", gov_root, region="us-gov-west-1")) is Decision.EXPLICIT_DENY
 
 
-@pytest.mark.parametrize("action", ["iam:CreateUser", "iam:CreateAccessKey", "iam:CreateLoginProfile"])
+@pytest.mark.parametrize(
+    "action",
+    [
+        "iam:CreateUser",
+        "iam:CreateAccessKey",
+        "iam:CreateLoginProfile",
+        "iam:UpdateAccessKey",
+        "iam:UploadSSHPublicKey",
+        "iam:UploadSigningCertificate",
+    ],
+)
 def test_long_lived_iam_user_credentials_are_denied(commercial, action):
     assert decide(commercial, req(action)) is Decision.EXPLICIT_DENY
     assert decide(commercial, req(action, BREAKGLASS)) is Decision.ALLOW
@@ -253,6 +263,32 @@ def test_every_exempt_role_is_protected(commercial):
         assert any(glob_match(res.split(":role/", 1)[1], name) for res in protected["Resource"]), pattern
 
 
+SAML_PROVIDER = f"arn:aws:iam::{ACCOUNT}:saml-provider/AWSSSO_0123456789abcdef_DO_NOT_DELETE"
+GITHUB_OIDC = f"arn:aws:iam::{ACCOUNT}:oidc-provider/token.actions.githubusercontent.com"
+EKS_OIDC = f"arn:aws:iam::{ACCOUNT}:oidc-provider/oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B7"
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        ("iam:UpdateSAMLProvider", SAML_PROVIDER),
+        ("iam:DeleteSAMLProvider", SAML_PROVIDER),
+        ("iam:AddClientIDToOpenIDConnectProvider", GITHUB_OIDC),
+        ("iam:RemoveClientIDFromOpenIDConnectProvider", GITHUB_OIDC),
+        ("iam:UpdateOpenIDConnectProviderThumbprint", GITHUB_OIDC),
+        ("iam:DeleteOpenIDConnectProvider", GITHUB_OIDC),
+    ],
+)
+def test_identity_providers_that_protected_roles_trust_cannot_be_rewritten(commercial, action, resource):
+    assert decide(commercial, req(action, resource=resource)) is Decision.EXPLICIT_DENY
+    assert decide(commercial, req(action, PIPELINE, resource)) is Decision.ALLOW
+
+
+def test_eks_cluster_providers_can_still_be_torn_down(commercial):
+    assert decide(commercial, req("iam:DeleteOpenIDConnectProvider", resource=EKS_OIDC)) is Decision.ALLOW
+    assert decide(commercial, req("iam:CreateOpenIDConnectProvider", resource=GITHUB_OIDC)) is Decision.ALLOW
+
+
 def test_pipeline_can_maintain_protected_roles(commercial):
     arn = f"arn:aws:iam::{ACCOUNT}:role/OrganizationAccountAccessRole"
     assert decide(commercial, req("iam:UpdateAssumeRolePolicy", PIPELINE, arn)) is Decision.ALLOW
@@ -295,6 +331,27 @@ def test_pipeline_can_maintain_protected_roles(commercial):
         "guardduty:DeleteThreatIntelSet",
         "guardduty:UpdateThreatIntelSet",
         "guardduty:UpdateMemberDetectors",
+        # Findings archived or resolved directly, and detection switched off
+        # for every member through the organization configuration.
+        "guardduty:ArchiveFindings",
+        "guardduty:UpdatePublishingDestination",
+        "guardduty:UpdateMalwareProtectionPlan",
+        "guardduty:DeleteMalwareProtectionPlan",
+        "guardduty:UpdateOrganizationConfiguration",
+        "securityhub:BatchUpdateFindings",
+        "securityhub:UpdateOrganizationConfiguration",
+        "securityhub:UpdateConfigurationPolicy",
+        "securityhub:DeleteConfigurationPolicy",
+        "securityhub:StartConfigurationPolicyDisassociation",
+        "access-analyzer:UpdateFindings",
+        "access-analyzer:UpdateAnalyzer",
+        # Config recording narrowed, history shortened, rules removed.
+        "config:DisassociateResourceTypes",
+        "config:DeleteServiceLinkedConfigurationRecorder",
+        "config:PutRetentionConfiguration",
+        "config:DeleteRetentionConfiguration",
+        "config:DeleteConfigRule",
+        "config:DeleteConformancePack",
     ],
 )
 def test_workloads_cannot_blind_security_tooling(commercial, action):
@@ -468,7 +525,12 @@ BACKUP_DESTRUCTION = [
     ("backup:DeleteBackupPlan", "*"),
     ("backup:DeleteBackupSelection", "*"),
     ("backup:UpdateRegionSettings", "*"),
+    ("backup:UpdateBackupPlan", "*"),
+    ("backup:DeleteBackupVaultNotifications", VAULT),
     ("ec2:UnlockSnapshot", RECOVERY_POINT),
+    # LockSnapshot can shorten a governance-mode lock, so locking also moves
+    # to the backup roles.
+    ("ec2:LockSnapshot", RECOVERY_POINT),
 ]
 
 
@@ -496,7 +558,6 @@ def test_exempt_and_listed_roles_can_manage_backups(backup_locked, principal):
         "backup:StartRestoreJob",
         "backup:CreateBackupVault",
         "backup:PutBackupVaultLockConfiguration",
-        "ec2:LockSnapshot",
     ],
 )
 def test_backing_up_restoring_and_locking_still_work(backup_locked, action):
@@ -650,7 +711,13 @@ def test_kms_perimeter_rule_is_off_by_default(commercial):
 
 @pytest.mark.parametrize(
     "action",
-    ["ec2:DisableEbsEncryptionByDefault", "s3:PutAccountPublicAccessBlock", "ec2:ModifyInstanceMetadataOptions"],
+    [
+        "ec2:DisableEbsEncryptionByDefault",
+        "ec2:ModifyEbsDefaultKmsKeyId",
+        "ec2:ResetEbsDefaultKmsKeyId",
+        "s3:PutAccountPublicAccessBlock",
+        "ec2:ModifyInstanceMetadataOptions",
+    ],
 )
 def test_account_level_data_protections_are_locked(commercial, action):
     assert decide(commercial, req(action)) is Decision.EXPLICIT_DENY
