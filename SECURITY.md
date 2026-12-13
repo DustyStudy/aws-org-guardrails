@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Please report security problems through GitHub's private vulnerability
-reporting ("Report a vulnerability" on the Security tab), not in a public
+reporting (["Report a vulnerability"](https://github.com/DustyStudy/aws-org-guardrails/security/advisories/new) on the Security tab), not in a public
 issue. Include the module, the rendered policy statement if relevant, and
 the request that the guardrail should have denied or allowed.
 
