@@ -97,6 +97,12 @@ attaching.
   `sagemaker_lifecycle_config_admin_role_arns` inputs.
 - `bedrock-logging-enforcement`: server access logging for the
   invocation-log bucket.
+- OpenSSF Scorecard workflow (weekly and on push to main) and README badge
+  (#70).
+
+### Changed
+
+- SECURITY.md links the private advisory form (#71).
 
 ## [0.6.0] - 2026-12-07
 
