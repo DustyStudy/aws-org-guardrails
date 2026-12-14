@@ -69,6 +69,10 @@ another bucket or switch delivery types off, and only the enforcement
 Lambda's next run puts it back. Use it only while moving the role that
 sets logging up under the protected prefix.
 
+`enable_deny_disable_bedrock_logging_and_guardrails` (`bool`, default
+`true`) denies disabling Bedrock model invocation logging or deleting
+Bedrock Guardrails.
+
 `sagemaker_lifecycle_config_admin_role_arns` (default
 `["arn:*:iam::*:role/security-*"]`, same prefix rule) lists the roles that
 may still create or update notebook instance lifecycle configurations
@@ -120,6 +124,12 @@ covered by the model allow-list. The resources Bedrock authorizes that
 call against could not be verified offline, and a `NotResource` deny that
 gets them wrong would block batch jobs on approved models. Restrict batch
 inference through IAM or a separate SCP if you need to.
+
+## Outputs
+
+`policy_ids` (map of enabled policy name to its Organizations policy ID)
+and `enabled_policies` (list of the names of the policies that were
+created, one per `enable_*` variable that is on).
 
 ## SCPs per target
 

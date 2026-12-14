@@ -23,7 +23,7 @@ deployment tests ran in commercial AWS and in a GovCloud (US) organization.
   against requests such as "a workload role calls `cloudtrail:StopLogging`"
   and asserts the outcome. Plan-time `terraform test` covers inputs,
   AWS limits and wiring.
-- **Result:** 541 Python tests (policy behavior, the evaluator's own
+- **Result:** as of v0.6.0, 543 Python tests (policy behavior, the evaluator's own
   semantics, the AI/ML Lambdas and the validation script) and 142 `terraform test`
   runs across all eleven modules, each module with an `aws-us-gov` case.
   IAM Access Analyzer reports no blocking findings on the default and
