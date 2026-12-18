@@ -99,6 +99,22 @@ attaching.
   invocation-log bucket.
 - OpenSSF Scorecard workflow (weekly and on push to main) and README badge
   (#70).
+- `scripts/check.sh` runs the fast checks that define done (`terraform fmt`,
+  init and validate of every module, example and the render fixture, ruff,
+  pytest and the policy JSON), quiet on success. The required
+  `Terraform fmt, validate and TFLint` and
+  `Policy behavior and Lambda tests (pytest)` jobs now call
+  `check.sh terraform` and `check.sh python`; TFLint, `terraform test` and
+  the scanners stay CI-only.
+- A Claude Code Stop hook (`.claude/hooks/on-stop.sh`) runs
+  `scripts/check.sh` in cloud sessions and sends failures back to Claude,
+  giving up after 3 tries. `.claude/settings.json` denies Claude's Edit
+  tool on the hook, the settings and `scripts/check.sh`; that covers the
+  Edit tool only, and the required CI jobs are the gate.
+- `REVIEW.md` for Claude Code Review, and `.github/CODEOWNERS` listing the
+  SCP and policy modules, the Lambda code, the renderer and tests, `proof/`,
+  `scripts/validate_policies.py`, the workflows, `.claude/`,
+  `scripts/check.sh` and the dependency manifests.
 
 ### Changed
 

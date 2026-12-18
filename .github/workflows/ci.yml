@@ -36,17 +36,10 @@ jobs:
           terraform_version: 1.16.4
           terraform_wrapper: false
 
-      - name: terraform fmt
-        run: terraform fmt -check -recursive
-
-      - name: terraform validate (modules and examples)
-        run: |
-          for dir in $(find modules examples tests/fixtures/render -name '*.tf' -printf '%h\n' | sort -u); do
-            echo "::group::$dir"
-            terraform -chdir="$dir" init -backend=false -input=false >/dev/null
-            terraform -chdir="$dir" validate
-            echo "::endgroup::"
-          done
+      # fmt, then init + validate of modules, examples and the render fixture: the same
+      # check the Claude Code Stop hook runs. TFLint below stays CI-only.
+      - name: terraform fmt and validate
+        run: bash scripts/check.sh terraform
 
       - name: Set up TFLint
         uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
@@ -127,16 +120,7 @@ jobs:
       - name: Install dependencies
         run: pip install --require-hashes -r requirements-dev.txt
 
-      - name: ruff
-        run: |
-          ruff check .
-          ruff format --check .
-
-      - name: pytest
-        run: pytest -q
-
-      - name: Standalone policy JSON parses
-        run: |
-          for f in policies/*/*.json; do
-            python -m json.tool "$f" > /dev/null || { echo "::error file=$f::Invalid JSON"; exit 1; }
-          done
+      # ruff, pytest and the standalone policy JSON: the same checks the Claude Code
+      # Stop hook runs.
+      - name: ruff, pytest and policy JSON
+        run: bash scripts/check.sh python

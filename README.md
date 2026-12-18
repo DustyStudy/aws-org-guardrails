@@ -151,10 +151,12 @@ the management account, so keep workloads out of it.
 ## Testing
 
 ```sh
-# Policy behavior tests and AI/ML Lambda tests (needs terraform on PATH;
-# no AWS credentials, boto3 clients are mocked)
-pip install -r requirements-dev.txt
-pytest
+# The fast checks CI and the Claude Code Stop hook run, quiet on success
+# (needs terraform and Python 3.12; init downloads providers; no AWS credentials)
+pip install --require-hashes -r requirements-dev.txt
+bash scripts/check.sh             # both parts below
+bash scripts/check.sh terraform   # terraform fmt -check, then init + validate per root
+bash scripts/check.sh python      # ruff, pytest (boto3 mocked), policy JSON parses
 
 # Module tests (mocked AWS provider; no credentials)
 cd modules/scp-baseline && terraform init -backend=false && terraform test
@@ -171,8 +173,17 @@ new statement cannot pass a test because the evaluator skipped part of it.
 Its own semantics are pinned down in
 [`tests/test_iam_eval.py`](tests/test_iam_eval.py).
 
-CI also runs `terraform fmt`, `terraform validate`, TFLint, ruff, Checkov,
-Trivy and Gitleaks.
+The required `Terraform fmt, validate and TFLint` and
+`Policy behavior and Lambda tests (pytest)` jobs call `check.sh terraform`
+and `check.sh python`. TFLint, `terraform test` on two Terraform versions,
+Checkov, Trivy, Gitleaks, zizmor and CodeQL stay CI-only. In Claude Code
+cloud sessions a Stop hook (`.claude/hooks/on-stop.sh`) runs
+`scripts/check.sh` and sends failures back to Claude, giving up after 3
+tries. `.claude/settings.json` denies Claude's Edit tool on the hook, the
+settings and `scripts/check.sh`; that covers the Edit tool only (a shell
+command can still write them), so the required CI jobs are the gate.
+`REVIEW.md` holds the rules for Claude Code Review, and
+`.github/CODEOWNERS` lists the risky paths.
 
 ## Status and limits
 

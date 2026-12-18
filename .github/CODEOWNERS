@@ -1,0 +1,38 @@
+# Risky paths. The last matching pattern wins.
+# Solo repo: branch protection does not require code-owner review (the owner
+# can't approve their own PR), so this file documents the paths to read
+# closely. Require it once a second maintainer exists.
+* @DustyStudy
+
+# SCPs, the permissions boundary and the modules that attach them: a mistake
+# here reaches every account in the organization.
+/modules/                 @DustyStudy
+/modules/policies/        @DustyStudy
+/modules/scp-baseline/    @DustyStudy
+/modules/permission-boundary/ @DustyStudy
+/policies/                @DustyStudy
+/examples/                @DustyStudy
+
+# Lambda code that runs in member accounts.
+/modules/*/lambda/        @DustyStudy
+
+# The renderer and IAM evaluator the behavior tests trust, and the tests.
+/guardrails_tools/        @DustyStudy
+/tests/                   @DustyStudy
+
+# Run with real AWS credentials: the live-proof stacks and probes, and the
+# Access Analyzer validation script.
+/proof/                         @DustyStudy
+/scripts/validate_policies.py   @DustyStudy
+
+# Workflows, Dependabot and this file.
+/.github/                 @DustyStudy
+
+# The checks that define done, the Claude Code hook and settings, the review
+# rules, and the dependency manifests.
+/.claude/                 @DustyStudy
+/scripts/check.sh         @DustyStudy
+/REVIEW.md                @DustyStudy
+/pyproject.toml           @DustyStudy
+/requirements-*.in        @DustyStudy
+/requirements-*.txt       @DustyStudy
