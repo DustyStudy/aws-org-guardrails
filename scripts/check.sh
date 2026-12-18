@@ -39,7 +39,12 @@ for part in "${parts[@]}"; do
   case "${part}" in
     terraform)
       run "terraform fmt" terraform fmt -check -recursive
-      for dir in $(find modules examples tests/fixtures/render -name '*.tf' -printf '%h\n' | sort -u); do
+      # A failed or empty find must fail the part, not skip every validate.
+      if ! dirs=$(find modules examples tests/fixtures/render -name '*.tf' -printf '%h\n') || [ -z "${dirs}" ]; then
+        printf '== terraform validate\nno Terraform roots found\n'
+        failed+=("terraform validate: no roots")
+      fi
+      for dir in $(sort -u <<<"${dirs}"); do
         run "terraform validate ${dir}" validate "${dir}"
       done
       ;;
