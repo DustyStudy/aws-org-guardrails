@@ -7,6 +7,7 @@ from pathlib import Path
 
 import boto3
 import pytest
+from botocore.exceptions import ClientError
 
 PROOF = Path(__file__).resolve().parent.parent / "proof"
 
@@ -89,3 +90,25 @@ def test_short_term_api_key_is_a_presigned_bearer_call() -> None:
     assert url.startswith("bedrock.amazonaws.com/?Action=CallWithBearerToken&")
     assert "us-gov-west-1%2Fbedrock%2Faws4_request" in url
     assert url.endswith("&Version=1")
+
+
+def test_delete_user_tries_every_step_and_reports_failures(capsys) -> None:
+    done = []
+
+    class Iam:
+        def __getattr__(self, name: str):
+            def call(**_):
+                done.append(name)
+                if name == "list_access_keys":
+                    raise ClientError({"Error": {"Code": "Throttling"}}, name)
+                return {"ServiceSpecificCredentials": [{"ServiceSpecificCredentialId": "x"}]}
+
+            return call
+
+    class Session:
+        def client(self, _: str) -> Iam:
+            return Iam()
+
+    run2.delete_user(Session())
+    assert {"delete_user_policy", "delete_service_specific_credential", "delete_user"} <= set(done)
+    assert "access keys of IAM user" in capsys.readouterr().err

@@ -39,6 +39,7 @@ import re
 import sys
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 
 import boto3
@@ -221,7 +222,7 @@ def main() -> int:
                 passed[key] = f"{(time.monotonic() - started) / 60:.0f} min"
                 log(f"pass: {key[0]}: {key[1]}")
 
-    started = time.monotonic()
+    started, started_at = time.monotonic(), datetime.now(UTC)
     try:
         # --- Create the conditions ------------------------------------------------
         role = {"RoleArn": out["notebook_role_arn"], "InstanceType": "ml.t3.medium", "RootAccess": "Enabled"}
@@ -283,7 +284,7 @@ def main() -> int:
                 Filters=[{"Key": "DocumentNamePrefix", "Values": ["sagemaker-notebook-config-"]}]
             )["AutomationExecutionMetadataList"]
             for run in runs:
-                if run["AutomationExecutionStatus"] != "Success":
+                if run["AutomationExecutionStatus"] != "Success" or run["ExecutionStartTime"] < started_at:
                     continue
                 steps = ssm2.get_automation_execution(AutomationExecutionId=run["AutomationExecutionId"])
                 outputs = json.dumps(steps["AutomationExecution"]["StepExecutions"][0].get("Outputs", {}))

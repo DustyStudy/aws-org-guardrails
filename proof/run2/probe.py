@@ -394,16 +394,33 @@ def create_user(breakglass: boto3.Session) -> tuple[boto3.Session, str]:
 
 
 def delete_user(breakglass: boto3.Session) -> None:
+    """Delete the probe user. Every step runs even if another fails, and a failure is reported."""
     iam = breakglass.client("iam")
-    with contextlib.suppress(ClientError):
+
+    def delete_keys() -> None:
         for key in iam.list_access_keys(UserName=USER)["AccessKeyMetadata"]:
             iam.delete_access_key(UserName=USER, AccessKeyId=key["AccessKeyId"])
+
+    def delete_api_keys() -> None:
         for cred in iam.list_service_specific_credentials(UserName=USER)["ServiceSpecificCredentials"]:
             iam.delete_service_specific_credential(
                 UserName=USER, ServiceSpecificCredentialId=cred["ServiceSpecificCredentialId"]
             )
-        iam.delete_user_policy(UserName=USER, PolicyName="probe")
-        iam.delete_user(UserName=USER)
+
+    steps: dict[str, Callable[[], object]] = {
+        # First, so a key that cannot be deleted can do nothing.
+        "policy": lambda: iam.delete_user_policy(UserName=USER, PolicyName="probe"),
+        "access keys": delete_keys,
+        "Bedrock API keys": delete_api_keys,
+        "user": lambda: iam.delete_user(UserName=USER),
+    }
+    for name, step in steps.items():
+        try:
+            step()
+        except ClientError as err:
+            code = err.response["Error"]["Code"]
+            if code != "NoSuchEntity":
+                print(f"CLEAN UP BY HAND: {name} of IAM user {USER} not deleted ({code})", file=sys.stderr)
 
 
 def create_sagemaker_fixtures(base: boto3.Session) -> tuple[str, str]:
