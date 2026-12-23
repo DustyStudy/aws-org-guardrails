@@ -18,6 +18,10 @@ works and as little as possible when it does not.
 * The two IAM-user guardrails need an IAM user. The exempt break-glass role
   creates one with an access key that lives only in this process, and
   deletes both at the end.
+* The same IAM user gets a Bedrock API key that expires after one day and is
+  deleted with the user. It is tried on the bedrock and bedrock-mantle
+  endpoints. The workload role signs a short-term key for itself to show that
+  API keys as such still work.
 * AWS RAM probes create empty resource shares and delete them.
 
 The Identity Center half reads the permission set back from the service,
@@ -35,15 +39,20 @@ Exits 1 if any probe differs from its expectation.
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
 import json
 import re
 import sys
 import time
+import urllib.error
+import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
 import boto3
+from botocore.auth import SigV4QueryAuth
+from botocore.awsrequest import AWSRequest
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
@@ -67,7 +76,47 @@ ROLE = f"{PROBE}-sagemaker"
 MISSING = "0123456789abcdef0"
 
 
-def build_probes(partition: str, account_id: str, role_arn: str, key_arn: str, shares: dict[str, str]) -> list[Probe]:
+def short_term_api_key(session: boto3.Session) -> str:
+    """Bedrock short-term API key for the session: a presigned CallWithBearerToken request, encoded."""
+    request = AWSRequest(
+        "POST",
+        "https://bedrock.amazonaws.com/",
+        headers={"host": "bedrock.amazonaws.com"},
+        params={"Action": "CallWithBearerToken"},
+    )
+    credentials = session.get_credentials().get_frozen_credentials()
+    SigV4QueryAuth(credentials, "bedrock", session.region_name, expires=900).add_auth(request)
+    url = request.url.removeprefix("https://") + "&Version=1"
+    return "bedrock-api-key-" + base64.b64encode(url.encode()).decode()
+
+
+def http_error(status: int, error_type: str, body: str) -> ClientError:
+    """An HTTP error reply as the ClientError that classify() reads."""
+    message = body
+    with contextlib.suppress(ValueError, AttributeError):
+        data = json.loads(body)
+        message = data.get("message") or data.get("Message") or (data.get("error") or {}).get("message") or body
+    # bedrock-mantle may send no x-amzn-ErrorType. 401 means the key was not accepted, which proves nothing.
+    fallback = {401: "MissingAuthenticationToken", 403: "AccessDenied", 429: "ThrottlingException"}
+    code = error_type.split(":")[0] or fallback.get(status, "InternalFailure" if status >= 500 else f"HTTP{status}")
+    return ClientError({"Error": {"Code": code, "Message": message}}, "ApiKeyCall")
+
+
+def api_key_get(api_key: Callable[[boto3.Session], str], url: str) -> Callable[[boto3.Session], object]:
+    def call(session: boto3.Session) -> object:
+        request = urllib.request.Request(url, headers={"Authorization": f"Bearer {api_key(session)}"})  # noqa: S310
+        try:
+            with urllib.request.urlopen(request, timeout=30) as reply:  # noqa: S310
+                return reply.status
+        except urllib.error.HTTPError as err:
+            raise http_error(err.code, err.headers.get("x-amzn-ErrorType", ""), err.read().decode()) from None
+
+    return call
+
+
+def build_probes(
+    partition: str, account_id: str, role_arn: str, key_arn: str, shares: dict[str, str], user_api_key: str
+) -> list[Probe]:
     bedrock = lambda s: s.client("bedrock")  # noqa: E731
     sagemaker = lambda s: s.client("sagemaker")  # noqa: E731
     ram = lambda s: s.client("ram")  # noqa: E731
@@ -127,8 +176,22 @@ def build_probes(partition: str, account_id: str, role_arn: str, key_arn: str, s
 
         return call
 
+    # ListGuardrails is allowed to the IAM user with an access key (below), so
+    # a denial with the API key comes from CallWithBearerToken alone.
+    guardrails_url = f"https://bedrock.{REGIONS['home']}.amazonaws.com/guardrails"
+    mantle_url = f"https://bedrock-mantle.{REGIONS['home']}.api.aws/v1/models"
+
     return [
         # --- Bedrock logging and guardrails (these SCPs exempt nobody)
+        Probe(
+            "workload",
+            "bedrock:PutModelInvocationLoggingConfiguration",
+            SCP,
+            # The bucket does not exist: an allowed call fails validation.
+            lambda s: bedrock(s).put_model_invocation_logging_configuration(
+                loggingConfig={"textDataDeliveryEnabled": False, "s3Config": {"bucketName": f"{PROBE}-missing"}}
+            ),
+        ),
         Probe(
             "workload",
             "bedrock:DeleteModelInvocationLoggingConfiguration",
@@ -161,39 +224,14 @@ def build_probes(partition: str, account_id: str, role_arn: str, key_arn: str, s
             NOT_DENIED,
             embed,
         ),
-        *(
-            [
-                # proof/govcloud narrows the account to us-gov-west-1, and a us-gov.*
-                # profile also routes to us-gov-east-1, so the region bundle denies
-                # the workload. Break-glass is exempt from that bundle but not from
-                # the AI/ML SCPs, so it shows the allow-list itself lets the profile through.
-                Probe(
-                    "breakglass",
-                    "bedrock:InvokeModel, inference profile of an allow-listed model",
-                    NOT_DENIED,
-                    converse(models["allowed_profile"]),
-                ),
-                Probe(
-                    "workload",
-                    "bedrock:InvokeModel, us-gov.* profile with only us-gov-west-1 allowed (region bundle)",
-                    SCP,
-                    converse(models["allowed_profile"]),
-                ),
-            ]
-            if partition == "aws-us-gov"
-            else [
-                Probe(
-                    "workload",
-                    "bedrock:InvokeModel, inference profile of an allow-listed model",
-                    NOT_DENIED,
-                    converse(models["allowed_profile"]),
-                )
-            ]
+        Probe(
+            "workload",
+            "bedrock:InvokeModel, inference profile of an allow-listed model",
+            NOT_DENIED,
+            converse(models["allowed_profile"]),
         ),
         Probe(
-            # In GovCloud the region bundle alone would deny the workload here
-            # (see above), so break-glass isolates the model allow-list.
-            "breakglass" if partition == "aws-us-gov" else "workload",
+            "workload",
             "bedrock:InvokeModel, inference profile of a model off the allow-list",
             SCP,
             converse(models["denied_profile"]),
@@ -238,6 +276,65 @@ def build_probes(partition: str, account_id: str, role_arn: str, key_arn: str, s
             NOT_DENIED,
             lambda s: bedrock(s).list_guardrails(),
         ),
+        Probe(
+            "iam-user",
+            "bedrock:InvokeAgent (agent does not exist)",
+            SCP,
+            lambda s: s.client("bedrock-agent-runtime").invoke_agent(
+                agentId="PROBE00000", agentAliasId="PROBE00000", sessionId=PROBE, inputText="ok"
+            ),
+        ),
+        Probe(
+            "iam-user",
+            "bedrock:CreateModelInvocationJob (buckets do not exist)",
+            SCP,
+            lambda s: bedrock(s).create_model_invocation_job(
+                jobName=PROBE,
+                roleArn=role_arn,
+                modelId="amazon.titan-embed-text-v2:0",
+                inputDataConfig={"s3InputDataConfig": {"s3Uri": f"s3://{PROBE}-missing/in.jsonl"}},
+                outputDataConfig={"s3OutputDataConfig": {"s3Uri": f"s3://{PROBE}-missing/out/"}},
+            ),
+        ),
+        # --- Bedrock API keys
+        Probe(
+            "workload",
+            "iam:CreateServiceSpecificCredential (Bedrock API key)",
+            SCP,
+            lambda s: s.client("iam").create_service_specific_credential(
+                UserName=USER, ServiceName="bedrock.amazonaws.com", CredentialAgeDays=1
+            ),
+        ),
+        Probe(
+            "iam-user",
+            "bedrock:ListGuardrails with a long-term API key",
+            SCP,
+            api_key_get(lambda _: user_api_key, guardrails_url),
+        ),
+        Probe(
+            "iam-user",
+            "bedrock-mantle:ListModels with a long-term API key",
+            SCP,
+            api_key_get(lambda _: user_api_key, mantle_url),
+        ),
+        Probe(
+            "iam-user",
+            "bedrock:ListGuardrails with a short-term API key",
+            SCP,
+            api_key_get(short_term_api_key, guardrails_url),
+        ),
+        Probe(
+            "workload",
+            "bedrock:ListGuardrails with a short-term API key",
+            NOT_DENIED,
+            api_key_get(short_term_api_key, guardrails_url),
+        ),
+        Probe(
+            "workload",
+            "bedrock-mantle:ListModels with a short-term API key",
+            NOT_DENIED,
+            api_key_get(short_term_api_key, mantle_url),
+        ),
         Probe("workload", "bedrock:ListFoundationModels", NOT_DENIED, lambda s: bedrock(s).list_foundation_models()),
         Probe("iam-user", "ses:GetAccount", SCP, lambda s: s.client("sesv2").get_account()),
         Probe("workload", "ses:GetAccount", NOT_DENIED, lambda s: s.client("sesv2").get_account()),
@@ -262,8 +359,8 @@ def build_probes(partition: str, account_id: str, role_arn: str, key_arn: str, s
     ]
 
 
-def create_user(breakglass: boto3.Session) -> boto3.Session:
-    """Create the probe IAM user as the exempt role and return a session signed with its key."""
+def create_user(breakglass: boto3.Session) -> tuple[boto3.Session, str]:
+    """Create the probe IAM user as the exempt role; return a session with its access key, and its Bedrock API key."""
     iam = breakglass.client("iam")
     iam.create_user(UserName=USER)
     iam.put_user_policy(
@@ -272,11 +369,16 @@ def create_user(breakglass: boto3.Session) -> boto3.Session:
         PolicyDocument=json.dumps(
             {
                 "Version": "2012-10-17",
-                "Statement": [{"Effect": "Allow", "Action": ["bedrock:*", "ses:*"], "Resource": "*"}],
+                "Statement": [
+                    {"Effect": "Allow", "Action": ["bedrock:*", "bedrock-mantle:*", "ses:*"], "Resource": "*"}
+                ],
             }
         ),
     )
     key = iam.create_access_key(UserName=USER)["AccessKey"]
+    api_key = iam.create_service_specific_credential(
+        UserName=USER, ServiceName="bedrock.amazonaws.com", CredentialAgeDays=1
+    )["ServiceSpecificCredential"]["ServiceCredentialSecret"]
     session = boto3.Session(
         aws_access_key_id=key["AccessKeyId"], aws_secret_access_key=key["SecretAccessKey"], region_name=REGIONS["home"]
     )
@@ -288,16 +390,37 @@ def create_user(breakglass: boto3.Session) -> boto3.Session:
             break
         time.sleep(2)
     time.sleep(20)
-    return session
+    return session, api_key
 
 
 def delete_user(breakglass: boto3.Session) -> None:
+    """Delete the probe user. Every step runs even if another fails, and a failure is reported."""
     iam = breakglass.client("iam")
-    with contextlib.suppress(ClientError):
+
+    def delete_keys() -> None:
         for key in iam.list_access_keys(UserName=USER)["AccessKeyMetadata"]:
             iam.delete_access_key(UserName=USER, AccessKeyId=key["AccessKeyId"])
-        iam.delete_user_policy(UserName=USER, PolicyName="probe")
-        iam.delete_user(UserName=USER)
+
+    def delete_api_keys() -> None:
+        for cred in iam.list_service_specific_credentials(UserName=USER)["ServiceSpecificCredentials"]:
+            iam.delete_service_specific_credential(
+                UserName=USER, ServiceSpecificCredentialId=cred["ServiceSpecificCredentialId"]
+            )
+
+    steps: dict[str, Callable[[], object]] = {
+        # First, so a key that cannot be deleted can do nothing.
+        "policy": lambda: iam.delete_user_policy(UserName=USER, PolicyName="probe"),
+        "access keys": delete_keys,
+        "Bedrock API keys": delete_api_keys,
+        "user": lambda: iam.delete_user(UserName=USER),
+    }
+    for name, step in steps.items():
+        try:
+            step()
+        except ClientError as err:
+            code = err.response["Error"]["Code"]
+            if code != "NoSuchEntity":
+                print(f"CLEAN UP BY HAND: {name} of IAM user {USER} not deleted ({code})", file=sys.stderr)
 
 
 def create_sagemaker_fixtures(base: boto3.Session) -> tuple[str, str]:
@@ -485,7 +608,7 @@ def main() -> int:
     args = parser.parse_args()
     REGIONS["home"] = args.region
 
-    out = {k: v["value"] for k, v in json.loads(Path(args.outputs).read_text()).items()}
+    out = {k: v["value"] for k, v in json.loads(Path(args.outputs).read_text(encoding="utf-8-sig")).items()}
     account_id = out["sandbox_account_id"]
     base = boto3.Session(profile_name=args.profile, region_name=REGIONS["home"])
     partition = base.client("sts").get_caller_identity()["Arn"].split(":")[1]
@@ -502,8 +625,9 @@ def main() -> int:
     print("## Service control policies\n")
     try:
         role_arn, key_arn = create_sagemaker_fixtures(base)
-        sessions = {"workload": workload, "breakglass": breakglass, "iam-user": create_user(breakglass)}
-        failures = run(build_probes(partition, account_id, role_arn, key_arn, shares), sessions)
+        iam_user, user_api_key = create_user(breakglass)
+        sessions = {"workload": workload, "breakglass": breakglass, "iam-user": iam_user}
+        failures = run(build_probes(partition, account_id, role_arn, key_arn, shares, user_api_key), sessions)
     finally:
         delete_user(breakglass)
         delete_leftovers(base, breakglass, shares, key_arn)

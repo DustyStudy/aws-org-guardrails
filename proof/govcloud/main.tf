@@ -1,11 +1,11 @@
-# GovCloud live proof: the guardrails in an aws-us-gov organization whose
-# root already carries the scp-baseline bundles (applied by the
-# organization's own pipeline). This stack adds, for one member account:
+# GovCloud live proof: the guardrails in an aws-us-gov organization. This stack
+# adds, for one member account:
 #
 # - the permissions boundary and the test principals the probes need;
-# - a region-restriction bundle on the account that allows only
-#   us-gov-west-1, so the region deny can be probed inside the partition;
-# - every AI/ML SCP, attached to the account (no OU moves);
+# - phase "baseline": all four scp-baseline bundles. Region-restriction allows
+#   only us-gov-west-1, so the region deny can be probed inside the partition;
+# - phase "ai-ml": every AI/ML SCP, plus the core and data-and-compute bundles
+#   that proof/run2/probe.py also tests;
 # - one Identity Center permission set carrying the boundary.
 #
 # Proof-only. Everything here is attached to a single account and is removed
@@ -35,6 +35,16 @@ variable "sandbox_profile" {
 variable "sso_user_name" {
   description = "Identity Center user that receives the proof permission set in the member account."
   type        = string
+}
+
+variable "phase" {
+  description = "Which SCPs to attach: baseline (for proof/probe.py) or ai-ml (for proof/run2/probe.py). Together they exceed the 10 SCPs an account can have."
+  type        = string
+
+  validation {
+    condition     = contains(["baseline", "ai-ml"], var.phase)
+    error_message = "phase must be baseline or ai-ml."
+  }
 }
 
 variable "region" {
@@ -179,22 +189,25 @@ resource "aws_iam_role" "protected" {
 
 # --- Management account: SCPs on the member account -------------------------
 
-# The root already allows us-gov-west-1 and us-gov-east-1. This narrows the
-# account to us-gov-west-1, so us-gov-east-1 is the denied region.
+# Everything the probes test is attached here, so the result does not depend on
+# what the organization attaches to the root or the account's OU.
 module "scp_region" {
   source = "../../modules/scp-baseline"
 
-  target_ids  = [local.account_id]
-  name_prefix = "guardrails-proof"
-  # core again, for the deny_ses_to_iam_users opt-in the root does not use.
-  enabled_bundles              = ["core", "region-restriction"]
+  target_ids                   = [local.account_id]
+  name_prefix                  = "guardrails-proof"
+  enabled_bundles              = var.phase == "baseline" ? null : ["core", "data-and-compute"]
   allowed_regions              = [var.region]
   exempt_principal_arns        = var.exempt_principal_arns
   protected_role_name_prefixes = var.protected_role_name_prefixes
   deny_ses_to_iam_users        = true
-  max_scps_per_target          = 10
-  # FullAWSAccess plus the seven AI/ML SCPs below: 10 in all, the GovCloud limit.
-  other_scps_per_target = 8
+
+  deny_service_specific_credentials = true
+
+  max_scps_per_target = 10
+  # FullAWSAccess, plus the seven AI/ML SCPs below in the ai-ml phase: 10 in
+  # all, the GovCloud limit.
+  other_scps_per_target = var.phase == "baseline" ? 1 : 8
 
   depends_on = [
     aws_iam_role_policy_attachment.workload_admin,
@@ -205,6 +218,7 @@ module "scp_region" {
 
 module "ai_ml" {
   source = "../../modules/ai-ml-guardrails"
+  count  = var.phase == "ai-ml" ? 1 : 0
 
   target_ids  = [local.account_id]
   name_prefix = "ai-ml-proof"
@@ -301,5 +315,5 @@ output "permission_set_arn" {
 }
 
 output "scp_ids" {
-  value = merge(module.scp_region.policy_ids, module.ai_ml.policy_ids)
+  value = merge(module.scp_region.policy_ids, module.ai_ml[*].policy_ids...)
 }

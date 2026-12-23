@@ -1,17 +1,17 @@
 # GovCloud live proof
 
 Probes the guardrails with real API calls in an `aws-us-gov` organization.
-The organization's root already carries the four `scp-baseline` bundles,
-applied by its own pipeline, with its own exempt principals (a deploy role and
-the Identity Center `AccountAdmin` role) and protected prefixes. This stack
-adds, for one member account only:
+The stack uses the organization's own exempt principals (a deploy role and the
+Identity Center `AccountAdmin` role) and protected prefixes. It attaches every
+SCP under test to one member account, so the result does not depend on what the
+organization attaches higher up. An account can have 10 SCPs, so it runs in two
+phases, set by the `phase` variable:
 
 | What | Where | Why |
 |---|---|---|
 | Permissions boundary, `app-deployer` (admin + boundary), `guardrails-probe-workload` (admin, not exempt), one role under a protected prefix | member account | the principals the probes act as and on |
-| `core` bundle with the `deny_ses_to_iam_users` opt-in | member account | the root's bundles do not use that opt-in |
-| `region-restriction` bundle allowing only `us-gov-west-1` | member account | with both GovCloud regions allowed (as at the root) the region statement can never fire; narrowing it makes `us-gov-east-1` the denied region |
-| All seven AI/ML SCPs | member account | attached to the account, so no OU moves |
+| `baseline` phase: all four `scp-baseline` bundles, allowing only `us-gov-west-1` | member account | what `proof/probe.py` tests; `us-gov-east-1` is the denied region |
+| `ai-ml` phase: all seven AI/ML SCPs, and the `core` and `data-and-compute` bundles | member account | what `proof/run2/probe.py` tests |
 | One Identity Center permission set with the boundary, assigned to one user | management account | the `identity-center` module |
 
 Nothing here is billed. The probes launch one `t3.nano` for a few minutes and
@@ -32,19 +32,22 @@ management account and member account, region `us-gov-west-1`.
 ```powershell
 cd proof/govcloud
 terraform init
-terraform plan -out=<scratch>/gc-proof.tfplan   # terraform.tfvars: see variables in main.tf
+# terraform.tfvars: see variables in main.tf
+terraform plan -var phase=baseline -out=<scratch>/gc-proof.tfplan
 terraform apply <scratch>/gc-proof.tfplan
-terraform output -json > <scratch>/gc-outputs.json
 cd ../..
 
 $env:AWS_USE_FIPS_ENDPOINT = "true"   # assumed-role sessions do not inherit the profile's FIPS setting
 
-# Baseline SCPs (root) + region bundle + boundary
+# Baseline SCPs + boundary
 python proof/probe.py --profile <member-account-admin-profile> `
   --workload-role <workload_role_arn> --app-deployer-role <app_deployer_role_arn> `
   --boundary-policy <boundary_policy_arn> `
   --region us-gov-west-1 --second-region "" --denied-region us-gov-east-1 `
   --protected-prefix govcloud-org- --protected-role <protected_role_name> --launch-instance
+
+# Swap the SCPs: plan and apply again with phase=ai-ml, then write the outputs
+terraform -chdir=proof/govcloud output -json > <scratch>/gc-outputs.json
 
 # AI/ML SCPs + Identity Center (needs a current `aws sso login` for the assigned user)
 python proof/run2/probe.py --profile <member-account-admin-profile> `

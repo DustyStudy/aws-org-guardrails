@@ -6,7 +6,9 @@ real API calls: the baseline SCPs and the permissions boundary on
 `identity-center` module on [2026-10-06](#run-2-2026-10-06-aiml-scps-newer-statements-and-identity-center),
 instance protection on 2026-11-12, and the baseline and AI/ML SCPs, the boundary
 and `identity-center` in GovCloud on
-[2026-12-07](#run-4-2026-12-07-govcloud).
+[2026-12-07](#run-4-2026-12-07-govcloud), and Bedrock API keys and the Lambda
+modules in GovCloud on
+[2026-12-23](#run-5-2026-12-23-bedrock-api-keys-and-the-lambda-modules-in-govcloud).
 This page records how, what happened, and what the runs did not cover.
 Account IDs are replaced with `111122223333`.
 
@@ -426,27 +428,127 @@ A run with model access enabled would show the calls completing.
   `data-and-compute` bundle), and 0 findings on each of the seven standalone
   AI/ML SCP files.
 
+## Run 5 (2026-12-23): Bedrock API keys and the Lambda modules, in GovCloud
+
+Run on unreleased code after v0.6.0, in one GovCloud member account. Every
+stack was destroyed afterwards.
+
+### Detective and remediation modules: 19 of 19 checks passed
+
+[`proof/modules`](../proof/modules/README.md) deploys `ai-agent-iam-auditor`,
+`bedrock-logging-enforcement` and the event-driven notebook module in
+`us-gov-west-1`, and the Config-rule notebook module in `us-gov-east-1`. Its
+probe creates the conditions each module exists for and waits for the result.
+
+| Module | Check | Result | Seen after |
+|---|---|---|---|
+| ai-agent-iam-auditor | Reports both over-permissioned roles, not the scoped one; no read gaps | pass | 0 min |
+| ai-agent-iam-auditor | Scheduled run delivers the report over the encrypted topic | pass | 0 min |
+| ai-agent-iam-auditor | DLQ alarm notifies the topic | pass | 3 min |
+| bedrock-logging-enforcement | Bedrock can write to the SSE-KMS bucket | pass | 0 min |
+| bedrock-logging-enforcement | Repairs logging after its text delivery is turned off | pass | 3 min |
+| bedrock-logging-enforcement | Turns logging back on after it is deleted | pass | 7 min |
+| bedrock-logging-enforcement | DLQ alarm notifies the topic | pass | 3 min |
+| notebook-exposure/config-rule | Config rule marks the notebook NON_COMPLIANT | pass | 1 min |
+| notebook-exposure/config-rule | Automatic remediation runs the Lambda through SSM Automation | pass | 1 min |
+| notebook-exposure/config-rule | The notebook ends stopped, root off, still flagged | pass | 7 min |
+| notebook-exposure/config-rule | DLQ alarm notifies the topic | pass | 3 min |
+| notebook-exposure/event-driven | Running notebook with root access is stopped, and notified | pass | 5 min |
+| notebook-exposure/event-driven | Its root access is disabled and the pending tag cleared | pass | 7 min |
+| notebook-exposure/event-driven | The finished remediation is notified | pass | 7 min |
+| notebook-exposure/event-driven | Notebook with direct internet access ends stopped, root off, still flagged | pass | 7 min |
+| notebook-exposure/event-driven | Its recreation notice is delivered | pass | 7 min |
+| notebook-exposure/event-driven | An invocation that fails every retry reaches the DLQ | pass | 4 min |
+| notebook-exposure/event-driven | DLQ alarm notifies the topic | pass | 6 min |
+| notebook-exposure/event-driven | Lambda error alarm notifies the topic | pass | 0 min |
+
+"DLQ alarm" checks put a message on the queue directly, except the
+event-driven module's, which is a real failed invocation. The Lambda error
+alarm was exercised on that module only.
+
+### SCPs: 29 of 29 and 36 of 36 probes matched
+
+The SCPs under test exceed the 10 an account can have, so
+[`proof/govcloud`](../proof/govcloud/README.md) now attaches them in two
+phases. The baseline phase repeated the 29 probes of
+[run 4](#baseline-scps-region-bundle-and-boundary-29-of-29-probes-matched)
+with the same results. The AI/ML phase repeated run 4's probes and added
+these:
+
+| Principal | Request | Expected | Result | Detail | |
+|---|---|---|---|---|---|
+| workload | bedrock:PutModelInvocationLoggingConfiguration | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| workload | bedrock:InvokeModel, inference profile of an allow-listed model | not denied | not denied | AccessDeniedException: model access not enabled (passed the policies) | pass |
+| iam-user | bedrock:InvokeAgent (agent does not exist) | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| iam-user | bedrock:CreateModelInvocationJob (buckets do not exist) | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| workload | iam:CreateServiceSpecificCredential (Bedrock API key) | scp | scp | AccessDenied: explicit deny in a service control policy | pass |
+| iam-user | bedrock:ListGuardrails with a long-term API key | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| iam-user | bedrock-mantle:ListModels with a long-term API key | scp | scp | AccessDenied: explicit deny in a service control policy | pass |
+| iam-user | bedrock:ListGuardrails with a short-term API key | scp | scp | AccessDeniedException: explicit deny in a service control policy | pass |
+| workload | bedrock:ListGuardrails with a short-term API key | not denied | not denied | succeeded | pass |
+| workload | bedrock-mantle:ListModels with a short-term API key | not denied | not denied | succeeded | pass |
+
+The Identity Center half matched again: 6 of 6 read-backs and 4 of 4 probes.
+
+### Root password recovery: denied in commercial AWS
+
+To test `DenyRootUser`, the management account used centralized root access
+to allow password recovery for a member account that has no root credentials.
+AWS refused: `arn:aws:iam::111122223333:root is not authorized to perform:
+iam:CreateLoginProfile ... with an explicit deny in a service control
+policy`, naming the deployed `core` bundle. The error does not name the
+statement. `DenyIamUserCredentials` covers that action, and `DenyRootUser`
+leaves these sessions out, so with `deny_iam_user_credentials` on (the
+default) nobody can give a member account's root user a password. The test
+stopped there instead of loosening an organization-wide SCP.
+
+### What this run established
+
+- **`bedrock-mantle` needs its own deny.** It is a second Bedrock endpoint
+  with its own IAM prefix, and the opt-in that keeps IAM users out of Bedrock
+  did not cover it. Found while writing these probes, fixed, then probed.
+- **The notebook state-change event arrives** in both GovCloud regions,
+  although AWS's list of SageMaker events leaves it out. The stop-then-fix
+  step depends on it.
+- **The first baseline attempt matched 21 of 29.** The organization had since
+  moved two bundles from its root to another OU, so they were not attached to
+  this account. The stack now attaches every bundle it tests. The three
+  denials for access keys and protected roles were credited to the root's
+  v0.6.0 `core` bundle, not to the newer copy attached by this stack.
+- **The missed S3 deny let the probe run.** It set the empty account's public
+  access block to off, where it had been unset. The probe now writes the
+  current setting back.
+- **New accounts cannot create a Bedrock agent.** AWS closed Bedrock Agents
+  Classic to them on 2026-07-30, so the auditor's action-group scan has no
+  live proof.
+
 ## Not covered by these runs
 
 - `organizations:LeaveOrganization`: not probed, because a guardrail bug
   would have acted on the real account. Covered by the offline tests.
-- The member account root user: no root credentials were used. Covered by
-  the offline tests.
-- Bedrock API keys (`bedrock:CallWithBearerToken`), `bedrock:InvokeAgent`
-  and `bedrock:CreateModelInvocationJob`: the IAM user was probed with an
-  access key on model listing and invocation only.
+- `DenyRootUser` against a signed-in root user. The commercial test account
+  has no root credentials, and the baseline stopped the attempt to create
+  them ([run 5](#root-password-recovery-denied-in-commercial-aws)). GovCloud
+  has no root console sign-in. Covered by the offline tests.
+- Bedrock API keys, `bedrock:InvokeAgent` and
+  `bedrock:CreateModelInvocationJob` in commercial AWS: probed in GovCloud
+  only (run 5).
+- The outside-org SageMaker default bucket deny: attached, never probed.
+- The model allow-list on the `bedrock-mantle` endpoint: the allow-list SCP
+  does not cover that endpoint.
+- Statements added after v0.6.0 that no row above names: offline tests only.
 - `ram:UpdateResourceShare`, and `sagemaker:UpdateNotebookInstance` for
   anything but root access.
 - Bedrock invocation logging was not configured in the account, so the
   denied delete had nothing to delete. The denial still came from the SCP.
 - `identity-center`: customer managed policy attachments and group
   assignments. The run used an AWS managed policy and a user assignment.
-- The other AI/ML modules (the auditors and the logging and cost
-  guardrails): not deployed. See [PROOF-AI-ML.md](PROOF-AI-ML.md).
-- GovCloud (run 4): the detective and remediation modules, and a Bedrock
-  model call that actually completes (model access was not enabled). The
-  root's four bundles were probed as the organization applied them, not
-  with the proof's own exempt roles.
+- `bedrock-cost-guardrails` and `claude-apps-gateway`: not deployed. The
+  detective and remediation modules in commercial AWS, and the auditor's
+  scan of Bedrock agent action groups in either partition. See
+  [PROOF-AI-ML.md](PROOF-AI-ML.md).
+- GovCloud: a Bedrock model call that actually completes (model access was
+  not enabled).
 
 ## Reproducing
 

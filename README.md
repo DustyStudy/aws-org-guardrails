@@ -35,7 +35,9 @@ deployment tests ran in commercial AWS and in a GovCloud (US) organization.
   probes and 6 read-backs](docs/PROOF.md#run-4-2026-12-07-govcloud), all matching, after the
   GovCloud test found a module that could not be planned in `aws-us-gov`
   and an AWS behavior worth knowing: a one-region region restriction
-  denies `us-gov.*` cross-region inference. The module tests run against the
+  denies `us-gov.*` cross-region inference. [Bedrock API keys and the three
+  Lambda modules](docs/PROOF.md#run-5-2026-12-23-bedrock-api-keys-and-the-lambda-modules-in-govcloud)
+  were live-tested in GovCloud on 2026-12-23. The module tests run against the
   oldest and newest supported Terraform on every push. Mutation checks confirm
   the suite catches an inverted exemption, a hard-coded partition, an
   unscoped IMDSv2 rule and a missing global-service carve-out
@@ -90,11 +92,11 @@ the guardrail protects.
 |--------|-----------|:---:|
 | `core` | Deny `organizations:LeaveOrganization` | No |
 | | Deny region opt-in and opt-out | Yes |
-| | Deny everything to the member account root user (centralized root access sessions from `sts:AssumeRoot` are not denied) | No |
+| | Deny everything to the member account root user (this statement leaves out centralized root access sessions from `sts:AssumeRoot`) | No |
 | | Deny creating, changing or passing protected roles (`OrganizationAccountAccessRole`, `security-*`); every exempt role must be protected | Yes |
 | | Deny creating or changing customer managed policies named with a protected prefix; name policies attached to protected roles that way | Yes |
 | | Deny changing existing SAML and OIDC identity providers that protected roles may trust (EKS cluster OIDC providers are left out) | Yes |
-| | Deny creating IAM users, access keys, console passwords, SSH public keys and signing certificates, or changing their status (reactivation; deactivation needs an exempt role) (optional) | Yes |
+| | Deny creating IAM users, access keys, console passwords, SSH public keys and signing certificates, or changing their status (reactivation; deactivation needs an exempt role) (optional, on by default). Also stops "Allow password recovery" for a member account's root user, with no exemption | Yes |
 | | Deny creating or resetting service-specific credentials: Bedrock API keys, CodeCommit Git credentials, Keyspaces passwords (optional, off by default) | Yes |
 | | Deny every Amazon SES action to IAM users (optional, off by default; listed SMTP users keep it) | Own user list |
 | `security-services` | Deny stopping or changing CloudTrail trails, CloudTrail Lake event data stores, Insights, and AWS Config recording, delivery channels, aggregators and retention, and deleting Config rules and conformance packs | Yes |
@@ -191,8 +193,9 @@ command can still write them), so the required CI jobs are the gate.
   SCPs, the permissions boundary, the AI/ML SCPs and the `identity-center`
   module (see [docs/PROOF.md](docs/PROOF.md) for what was and was not
   covered). The detective and remediation modules (`ai-agent-iam-auditor`,
-  `bedrock-logging-enforcement`, `sagemaker-notebook-exposure`) and
-  `claude-apps-gateway` have not been deployed in either partition.
+  `bedrock-logging-enforcement`, `sagemaker-notebook-exposure`) are
+  live-tested in GovCloud only. `claude-apps-gateway` and
+  `bedrock-cost-guardrails` have not been deployed in either partition.
   `bedrock-cost-guardrails` cannot run in GovCloud (no Budgets or Cost
   Explorer there); deploy it in the paired commercial account. Access
   Analyzer and the live probes are not part of CI yet, because they need

@@ -127,7 +127,8 @@ module "ai_agent_iam_auditor" {
 
 Requires `hashicorp/aws` 6.x (`>= 6.0, < 7.0`) and the `hashicorp/archive` provider.
 
-Not yet deployed in GovCloud (`aws-us-gov`). ARNs use the current
+[Live-tested in GovCloud](../../docs/PROOF.md#run-5-2026-12-23-bedrock-api-keys-and-the-lambda-modules-in-govcloud),
+except the Bedrock Agent action-group scan. ARNs use the current
 partition, and a mocked `terraform test` run renders the module for
 `aws-us-gov`/`us-gov-west-1`. In `aws-us-gov` the Lambda sets
 `AWS_USE_FIPS_ENDPOINT=true`, so its IAM, Lambda, Bedrock Agents and SNS
