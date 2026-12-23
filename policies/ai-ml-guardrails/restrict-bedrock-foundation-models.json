@@ -11,6 +11,24 @@
         "arn:*:bedrock:*:*:inference-profile/*",
         "arn:*:bedrock:*:*:application-inference-profile/*"
       ]
+    },
+    {
+      "Sid": "DenyDisallowedMantleModels",
+      "Effect": "Deny",
+      "Action": [
+        "bedrock-mantle:CreateInference",
+        "bedrock-mantle:CountTokens",
+        "bedrock-mantle:CreateFineTuningJob"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringNotLike": {
+          "bedrock-mantle:Model": [
+            "REPLACE_WITH_ALLOWED_MANTLE_MODEL_PATTERN_1",
+            "REPLACE_WITH_ALLOWED_MANTLE_MODEL_PATTERN_2"
+          ]
+        }
+      }
     }
   ]
 }

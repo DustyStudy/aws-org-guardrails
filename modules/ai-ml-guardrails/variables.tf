@@ -105,7 +105,9 @@ variable "enable_restrict_bedrock_foundation_models" {
     Restrict bedrock:InvokeModel* (InvokeModel, InvokeModelWithResponseStream,
     the bidirectional stream, and Converse/ConverseStream, which authorize
     as InvokeModel*) to an allow-listed set of foundation models. Batch
-    inference (CreateModelInvocationJob) is not restricted. Off by default -
+    inference (CreateModelInvocationJob) is not restricted, and the
+    bedrock-mantle endpoint is restricted only when
+    allowed_bedrock_mantle_model_patterns is set. Off by default -
     review allowed_bedrock_model_patterns before enabling, or every model
     invocation in the account will be denied.
   EOT
@@ -116,6 +118,20 @@ variable "allowed_bedrock_model_patterns" {
   type        = list(string)
   description = "Foundation-model ID patterns permitted when enable_restrict_bedrock_foundation_models is true (matched against arn:*:bedrock:*::foundation-model/<pattern>)."
   default     = ["anthropic.claude*", "amazon.titan*"]
+}
+
+variable "allowed_bedrock_mantle_model_patterns" {
+  type        = list(string)
+  description = <<-EOT
+    Model ID patterns permitted on the bedrock-mantle endpoint when
+    enable_restrict_bedrock_foundation_models is true (matched against
+    bedrock-mantle:Model). IDs there can differ from bedrock-runtime's:
+    anthropic.claude-haiku-4-5, not anthropic.claude-haiku-4-5-20251001-v1:0.
+    The default, null, leaves that endpoint unrestricted, so a model off
+    allowed_bedrock_model_patterns can still be called there. An empty list
+    denies every model on it.
+  EOT
+  default     = null
 }
 
 variable "enable_deny_bedrock_long_term_credentials" {

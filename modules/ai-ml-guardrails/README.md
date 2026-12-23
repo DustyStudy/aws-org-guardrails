@@ -22,6 +22,7 @@ module "ai_ml_guardrails" {
   target_ids                                = ["ou-abcd-11111111", "123456789012"]
   enable_restrict_bedrock_foundation_models = true
   allowed_bedrock_model_patterns            = ["anthropic.claude*", "amazon.titan*"]
+  allowed_bedrock_mantle_model_patterns     = ["anthropic.claude*"]
 }
 ```
 
@@ -118,6 +119,17 @@ on only after populating `allowed_bedrock_model_patterns`, or you'll
 block all Bedrock usage in the account. It restricts `bedrock:InvokeModel*`
 (InvokeModel, InvokeModelWithResponseStream, the bidirectional stream, and
 Converse/ConverseStream, which authorize as `InvokeModel*`).
+
+`allowed_bedrock_mantle_model_patterns` extends that policy to the
+`bedrock-mantle` endpoint, which has its own IAM prefix and which
+`bedrock:InvokeModel*` does not reach. The default, `null`, leaves the
+endpoint unrestricted, so a model off your allow-list can still be called
+there. A list denies `bedrock-mantle:CreateInference`, `CountTokens` and
+`CreateFineTuningJob` for any other model, and for a request that carries
+no model; `[]` denies every model there. Before setting it, find out which
+model IDs your teams use on that endpoint. They can differ from the
+`bedrock-runtime` ones (`anthropic.claude-haiku-4-5`, not
+`anthropic.claude-haiku-4-5-20251001-v1:0`). Tested offline only.
 
 Known gap: batch inference (`bedrock:CreateModelInvocationJob`) is not
 covered by the model allow-list. The resources Bedrock authorizes that

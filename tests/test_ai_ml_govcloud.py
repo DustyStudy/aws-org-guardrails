@@ -2,7 +2,9 @@
 
 The module and the JSON use arn:* everywhere, so these cases check that each
 policy still allows and denies the right GovCloud requests. Model and profile
-names are ones offered in us-gov-west-1 (checked 2026-12-07).
+names are ones offered in us-gov-west-1 (checked 2026-12-07). The
+bedrock-mantle cases run in the commercial partition too, and their model
+IDs come from AWS documentation, not from a Region's model list.
 """
 
 import json
@@ -68,6 +70,46 @@ def test_model_allow_list_in_govcloud(resource, expected):
         REPLACE_WITH_ALLOWED_MODEL_PATTERN_2="amazon.titan*",
     )
     assert scp_decision([allow_list], req("bedrock:InvokeModel", resource)) is expected
+
+
+@pytest.mark.parametrize(("partition", "region"), [("aws", "us-east-1"), ("aws-us-gov", "us-gov-west-1")])
+@pytest.mark.parametrize(
+    ("action", "model_id", "expected"),
+    [
+        ("CreateInference", "openai.gpt-oss-120b", Decision.ALLOW),
+        ("CountTokens", "anthropic.claude-haiku-4-5", Decision.ALLOW),
+        ("CreateFineTuningJob", "openai.gpt-oss-120b", Decision.ALLOW),
+        ("CreateInference", "openai.gpt-5.4", Decision.EXPLICIT_DENY),
+        ("CountTokens", "openai.gpt-5.4", Decision.EXPLICIT_DENY),
+        ("CreateFineTuningJob", "openai.gpt-5.4", Decision.EXPLICIT_DENY),
+        # Matches the bedrock-runtime list only: the two lists are separate.
+        ("CreateInference", "amazon.titan-example", Decision.EXPLICIT_DENY),
+        # No bedrock-mantle:Model in the request.
+        ("CreateInference", None, Decision.EXPLICIT_DENY),
+        ("CountTokens", None, Decision.EXPLICIT_DENY),
+        ("CreateFineTuningJob", None, Decision.EXPLICIT_DENY),
+        # Actions that never carry the key must keep working.
+        ("ListModels", None, Decision.ALLOW),
+        ("GetInference", None, Decision.ALLOW),
+        ("CallWithBearerToken", None, Decision.ALLOW),
+    ],
+)
+def test_mantle_model_allow_list(partition, region, action, model_id, expected):
+    allow_list = policy(
+        "restrict-bedrock-foundation-models",
+        REPLACE_WITH_ALLOWED_MODEL_PATTERN_1="anthropic.claude*",
+        REPLACE_WITH_ALLOWED_MODEL_PATTERN_2="amazon.titan*",
+        REPLACE_WITH_ALLOWED_MANTLE_MODEL_PATTERN_1="anthropic.claude*",
+        REPLACE_WITH_ALLOWED_MANTLE_MODEL_PATTERN_2="openai.gpt-oss-*",
+    )
+    request = req(
+        f"bedrock-mantle:{action}",
+        f"arn:{partition}:bedrock-mantle:{region}:{ACCOUNT}:project/default",
+        principal=f"arn:{partition}:sts::{ACCOUNT}:assumed-role/app-deployer/session",
+        region=region,
+        **({"bedrock-mantle:Model": model_id} if model_id else {}),
+    )
+    assert scp_decision([allow_list], request) is expected
 
 
 @pytest.mark.parametrize(
