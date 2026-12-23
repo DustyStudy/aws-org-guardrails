@@ -44,8 +44,8 @@ a clean worktree and a fresh venv, on Windows 11, Terraform 1.16.6.
 | 8 | IAM Access Analyzer, `aws-us-gov` | 0 blocking | PASS | 2026-12-23, us-gov-west-1, read-only role: same result as row 7 |
 | 9 | Live probes in GovCloud | as documented | PASS | run 5: 69 of 69 probes, 6 of 6 read-backs, 19 of 19 module checks ([docs/PROOF.md](docs/PROOF.md#run-5-2026-12-23-bedrock-api-keys-and-the-lambda-modules-in-govcloud)); stacks destroyed |
 | 10 | Live probes of the `bedrock-mantle` model allow-list, finding suppression and snapshot lock denies | as documented | NOT RUN | offline tests only; README and PROOF.md say so |
-| 11 | CI green on the release PR | all green | OPEN | |
-| 12 | Merge, tag `v0.7.0`, GitHub release | released | OPEN | |
+| 11 | CI green on the release PR | all green | PASS | PR 82 head `1c957b7`: all 11 checks green |
+| 12 | Merge, tag `v0.7.0`, GitHub release | released | PASS | owner approved 2026-12-23. PR 82 squash-merged as `6a1ef9e`; CI, Security Scan, CodeQL and Scorecard green on it; tag `v0.7.0` on `6a1ef9e`, [GitHub release](https://github.com/DustyStudy/aws-org-guardrails/releases/tag/v0.7.0) published 2026-12-23 23:35 UTC |
 
 ### Residual risks carried forward
 
