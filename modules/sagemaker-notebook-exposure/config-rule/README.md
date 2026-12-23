@@ -49,17 +49,18 @@ module "sagemaker_notebook_exposure_config_rule" {
 
 Requires `hashicorp/aws` 6.x (`>= 6.0, < 7.0`) and the `hashicorp/archive` provider.
 
-Not yet deployed in any partition. ARNs use the current partition, and a
+[Live-tested in GovCloud](../../../docs/PROOF.md#run-5-2026-12-23-bedrock-api-keys-and-the-lambda-modules-in-govcloud),
+not in commercial. ARNs use the current partition, and a
 mocked `terraform test` run renders the module for `aws-us-gov`/`us-gov-west-1`.
 In `aws-us-gov` the Lambda sets `AWS_USE_FIPS_ENDPOINT=true`, so its
 SageMaker and SNS calls use the FIPS endpoints.
 
 Fixing a notebook this module stops depends on SageMaker's "SageMaker Notebook Instance
 State Change" EventBridge event, which AWS's list of SageMaker events does
-not include. If that event is not delivered, flagged notebooks are tagged
-and stopped but `RootAccess` is never disabled, and nothing reports an
-error. Confirm the event arrives in your partition and region before
-relying on that step.
+not include. It arrived in the GovCloud live test. If it is not delivered,
+flagged notebooks are tagged and stopped but `RootAccess` is never disabled,
+and nothing reports an error, so confirm it arrives in your partition and
+region before relying on that step.
 
 New accounts can start with a Lambda concurrency limit of 10, and Lambda
 then rejects any reservation. Check with

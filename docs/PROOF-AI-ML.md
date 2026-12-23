@@ -5,8 +5,12 @@ probed with real Bedrock and SageMaker calls: in commercial AWS on
 2026-10-06 ([run 2](PROOF.md#run-2-2026-10-06-aiml-scps-newer-statements-and-identity-center)),
 and in GovCloud on 2026-12-07, where all seven were attached and five
 were exercised, every probe matching
-([run 4](PROOF.md#run-4-2026-12-07-govcloud)). The other AI/ML modules have
-not been deployed in either partition; their evidence is offline: plan-time
+([run 4](PROOF.md#run-4-2026-12-07-govcloud)). `ai-agent-iam-auditor`,
+`bedrock-logging-enforcement` and `sagemaker-notebook-exposure` were deployed
+and probed in GovCloud on 2026-12-23
+([run 5](PROOF.md#run-5-2026-12-23-bedrock-api-keys-and-the-lambda-modules-in-govcloud)).
+`bedrock-cost-guardrails` and `claude-apps-gateway` have not been deployed in
+either partition; their evidence is offline: plan-time
 tests (each now includes an `aws-us-gov` run), Lambda unit tests, static
 analysis, and IAM Access Analyzer policy validation. This page lists what
 each covers and the gaps.
@@ -92,10 +96,10 @@ done
 
 ## Gaps
 
-- **Live deployment covers the SCPs only.** `ai-agent-iam-auditor`,
-  `bedrock-cost-guardrails`, `bedrock-logging-enforcement` and
-  `sagemaker-notebook-exposure` have not been deployed. What the SCP run
-  left out is listed in
+- **The Lambda modules ran in GovCloud only,** and `bedrock-cost-guardrails`
+  has not been deployed. The auditor's scan of Bedrock agent action groups
+  has no live proof: AWS no longer lets new accounts create a Bedrock agent.
+  What else the runs left out is listed in
   [PROOF.md](PROOF.md#not-covered-by-these-runs).
 - **`bedrock-cost-guardrails` cannot run in GovCloud.** AWS Budgets and Cost
   Explorer have no GovCloud endpoint, so the module stops at plan time in

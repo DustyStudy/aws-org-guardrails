@@ -12,7 +12,7 @@ instances. Use the standalone JSON, or deploy and attach it via
 |---|---|
 | `deny-disable-bedrock-logging-and-guardrails.json` | Deleting or (outside the roles you list) reconfiguring Bedrock model invocation logging, or deleting a Bedrock Guardrail |
 | `restrict-bedrock-foundation-models.json` | Invoking any Bedrock foundation model not on your allow-list |
-| `deny-bedrock-long-term-credentials.json` | Bedrock model discovery, model access and invocation by IAM users (access keys, console passwords, Bedrock API keys) |
+| `deny-bedrock-long-term-credentials.json` | Bedrock model discovery, model access and invocation by IAM users (access keys, console passwords, Bedrock API keys), on both the `bedrock` and `bedrock-mantle` endpoints |
 | `deny-bedrock-global-cross-region-inference.json` | Bedrock inference through a global cross-Region inference profile (`global.*`), which can route to any commercial Region |
 | `deny-sagemaker-default-bucket-outside-org.json` | Reading or writing objects in a bucket named like the SageMaker SDK default bucket (`sagemaker-<region>-<account-id>`) that is owned outside your organization |
 | `lockdown-sagemaker-notebooks.json` | SageMaker notebooks with direct internet access, root access enabled, or no VPC, and notebook lifecycle configuration writes outside `security-*` roles |

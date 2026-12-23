@@ -54,6 +54,13 @@ attaching.
 
 ### Fixed
 
+- `ai-ml-guardrails` `DenyBedrockToIamUsers` (opt-in): also denies
+  `bedrock-mantle:*`. The `bedrock-mantle` endpoint has its own IAM prefix,
+  so an IAM user's Bedrock API key or access key still worked there.
+- `proof/probe.py`: the S3 account public access block probe turned the
+  block off when no SCP denied it. It now writes the current setting back.
+- Docs: `deny_iam_user_credentials` (on by default) also denies allowing
+  password recovery for a member account's root user. Found live.
 - `RELEASE_CHECKLIST.md` named a real account ID; replaced with a
   placeholder.
 - `core/DenyIamUserCredentials` (opt-in): also denies uploading SSH public
@@ -93,6 +100,10 @@ attaching.
 ### Added
 
 - `scp-baseline` core: `DenyIdentityProviderChanges`.
+- `proof/modules`: live-proof stack and probe for the detective and
+  remediation modules. `proof/run2/probe.py` also probes Bedrock API keys,
+  `InvokeAgent`, batch inference and logging changes. `proof/govcloud` now
+  attaches every SCP it tests, in two phases. Results: `docs/PROOF.md`, run 5.
 - `ai-ml-guardrails`: `protected_role_name_prefixes` and
   `sagemaker_lifecycle_config_admin_role_arns` inputs.
 - `bedrock-logging-enforcement`: server access logging for the

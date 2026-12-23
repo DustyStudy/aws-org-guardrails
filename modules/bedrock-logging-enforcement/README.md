@@ -29,8 +29,9 @@ module "bedrock_logging_enforcement" {
 ```
 
 Requires `hashicorp/aws` 6.x (`>= 6.0, < 7.0`) and the `hashicorp/archive` provider.
-Partition-aware (ARNs use `aws_partition`); not yet deployed in GovCloud or
-commercial, see [docs/PROOF-AI-ML.md](../../docs/PROOF-AI-ML.md). In
+Partition-aware (ARNs use `aws_partition`) and
+[live-tested in GovCloud](../../docs/PROOF.md#run-5-2026-12-23-bedrock-api-keys-and-the-lambda-modules-in-govcloud),
+not in commercial. In
 `aws-us-gov` the Lambda sets `AWS_USE_FIPS_ENDPOINT=true`, so boto3 calls
 the FIPS Bedrock endpoint (`bedrock-fips.<region>.amazonaws.com`). Model
 invocation logging is per Region, so deploy one instance per Region where

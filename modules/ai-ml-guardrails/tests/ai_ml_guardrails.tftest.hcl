@@ -345,10 +345,10 @@ run "bedrock_denied_to_iam_users_only" {
 
   assert {
     condition = alltrue([
-      for a in ["bedrock:InvokeModel*", "bedrock:CallWithBearerToken", "bedrock:ListFoundationModel*", "bedrock:PutFoundationModelEntitlement"] :
+      for a in ["bedrock:InvokeModel*", "bedrock:CallWithBearerToken", "bedrock:ListFoundationModel*", "bedrock:PutFoundationModelEntitlement", "bedrock-mantle:*"] :
       contains(jsondecode(aws_organizations_policy.this["deny-bedrock-long-term-credentials"].content).Statement[0].Action, a)
     ])
-    error_message = "Invocation, Bedrock API keys, model discovery and model enablement must all be denied to IAM users."
+    error_message = "Invocation, Bedrock API keys, model discovery, model enablement and the bedrock-mantle endpoint must all be denied to IAM users."
   }
 
   assert {

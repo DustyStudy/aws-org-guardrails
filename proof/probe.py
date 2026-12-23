@@ -181,6 +181,19 @@ def delete_role_if_exists(name: str) -> Callable[[boto3.Session], None]:
     return cleanup
 
 
+def put_same_public_access_block(session: boto3.Session, account_id: str) -> None:
+    """Write the current setting back (every block on if unset), so an allowed call opens nothing."""
+    s3 = session.client("s3control")
+    try:
+        config = s3.get_public_access_block(AccountId=account_id)["PublicAccessBlockConfiguration"]
+    except ClientError as err:
+        if err.response["Error"]["Code"] != "NoSuchPublicAccessBlockConfiguration":
+            raise
+        names = ("BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy", "RestrictPublicBuckets")
+        config = dict.fromkeys(names, True)
+    s3.put_public_access_block(AccountId=account_id, PublicAccessBlockConfiguration=config)
+
+
 def build_probes(
     account_id: str, boundary_arn: str, ami: str, instance_id: str | None, instance_protection: bool = False
 ) -> list[Probe]:
@@ -286,15 +299,7 @@ def build_probes(
             "workload",
             "s3:PutAccountPublicAccessBlock",
             SCP,
-            lambda s: s.client("s3control").put_public_access_block(
-                AccountId=account_id,
-                PublicAccessBlockConfiguration={
-                    "BlockPublicAcls": False,
-                    "IgnorePublicAcls": False,
-                    "BlockPublicPolicy": False,
-                    "RestrictPublicBuckets": False,
-                },
-            ),
+            lambda s: put_same_public_access_block(s, account_id),
         ),
         # --- SCP: regions
         Probe(

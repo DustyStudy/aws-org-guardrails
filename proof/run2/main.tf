@@ -169,6 +169,8 @@ module "scp_baseline" {
   exempt_principal_arns        = local.exempt_principal_arns
   protected_role_name_prefixes = local.protected_role_name_prefixes
   deny_ses_to_iam_users        = true
+
+  deny_service_specific_credentials = true
 }
 
 module "ai_ml_ou" {

@@ -109,6 +109,12 @@ def test_centralized_root_access_sessions_are_not_denied(commercial):
     assert decide(commercial, request) is Decision.ALLOW
 
 
+def test_centralized_root_access_cannot_allow_password_recovery(commercial):
+    # DenyIamUserCredentials, seen live 2026-12-23.
+    request = req("iam:CreateLoginProfile", ROOT, **{"aws:AssumedRoot": "true"})
+    assert decide(commercial, request) is Decision.EXPLICIT_DENY
+
+
 def test_protected_customer_managed_policies_cannot_be_rewritten(commercial):
     for policy in (
         f"arn:aws:iam::{ACCOUNT}:policy/security-breakglass-admin",
