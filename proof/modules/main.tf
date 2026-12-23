@@ -220,6 +220,7 @@ resource "aws_iam_role" "fixture" {
   })
 }
 
+#trivy:ignore:AWS-0345 Over-permissioned on purpose, and capped by an AWSDenyAll boundary.
 resource "aws_iam_role_policy" "fixture" {
   #checkov:skip=CKV_AWS_355:Over-permissioned on purpose, and capped by an AWSDenyAll boundary.
   #checkov:skip=CKV_AWS_290:Over-permissioned on purpose, and capped by an AWSDenyAll boundary.
