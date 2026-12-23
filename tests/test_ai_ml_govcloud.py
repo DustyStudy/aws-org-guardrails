@@ -74,27 +74,27 @@ def test_model_allow_list_in_govcloud(resource, expected):
 
 @pytest.mark.parametrize(("partition", "region"), [("aws", "us-east-1"), ("aws-us-gov", "us-gov-west-1")])
 @pytest.mark.parametrize(
-    ("action", "model_id", "expected"),
+    ("model_id", "action", "expected"),
     [
-        ("CreateInference", "openai.gpt-oss-120b", Decision.ALLOW),
-        ("CountTokens", "anthropic.claude-haiku-4-5", Decision.ALLOW),
-        ("CreateFineTuningJob", "openai.gpt-oss-120b", Decision.ALLOW),
-        ("CreateInference", "openai.gpt-5.4", Decision.EXPLICIT_DENY),
-        ("CountTokens", "openai.gpt-5.4", Decision.EXPLICIT_DENY),
-        ("CreateFineTuningJob", "openai.gpt-5.4", Decision.EXPLICIT_DENY),
+        ("openai.gpt-oss-120b", "CreateInference", Decision.ALLOW),
+        ("anthropic.claude-haiku-4-5", "CountTokens", Decision.ALLOW),
+        ("openai.gpt-oss-120b", "CreateFineTuningJob", Decision.ALLOW),
+        ("openai.gpt-5.4", "CreateInference", Decision.EXPLICIT_DENY),
+        ("openai.gpt-5.4", "CountTokens", Decision.EXPLICIT_DENY),
+        ("openai.gpt-5.4", "CreateFineTuningJob", Decision.EXPLICIT_DENY),
         # Matches the bedrock-runtime list only: the two lists are separate.
-        ("CreateInference", "amazon.titan-example", Decision.EXPLICIT_DENY),
+        ("amazon.titan-example", "CreateInference", Decision.EXPLICIT_DENY),
         # No bedrock-mantle:Model in the request.
-        ("CreateInference", None, Decision.EXPLICIT_DENY),
-        ("CountTokens", None, Decision.EXPLICIT_DENY),
-        ("CreateFineTuningJob", None, Decision.EXPLICIT_DENY),
+        (None, "CreateInference", Decision.EXPLICIT_DENY),
+        (None, "CountTokens", Decision.EXPLICIT_DENY),
+        (None, "CreateFineTuningJob", Decision.EXPLICIT_DENY),
         # Actions that never carry the key must keep working.
-        ("ListModels", None, Decision.ALLOW),
-        ("GetInference", None, Decision.ALLOW),
-        ("CallWithBearerToken", None, Decision.ALLOW),
+        (None, "ListModels", Decision.ALLOW),
+        (None, "GetInference", Decision.ALLOW),
+        (None, "CallWithBearerToken", Decision.ALLOW),
     ],
 )
-def test_mantle_model_allow_list(partition, region, action, model_id, expected):
+def test_mantle_model_allow_list(partition, region, model_id, action, expected):
     allow_list = policy(
         "restrict-bedrock-foundation-models",
         REPLACE_WITH_ALLOWED_MODEL_PATTERN_1="anthropic.claude*",
