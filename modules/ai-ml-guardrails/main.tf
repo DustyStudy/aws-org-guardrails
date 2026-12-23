@@ -76,6 +76,9 @@ locals {
       # InvokeModelWithResponseStream and the bidirectional stream (Converse
       # and ConverseStream authorize as InvokeModel*), and ListFoundationModel*
       # covers the agreement-offer listing used to enable a model.
+      # bedrock-mantle is a second inference endpoint with its own IAM prefix:
+      # denying bedrock:CallWithBearerToken alone leaves API keys working there.
+      # https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-revoke.html
       Action = [
         "bedrock:InvokeModel*",
         "bedrock:CreateModelInvocationJob",
@@ -84,6 +87,7 @@ locals {
         "bedrock:ListFoundationModel*",
         "bedrock:GetFoundationModelAvailability",
         "bedrock:PutFoundationModelEntitlement",
+        "bedrock-mantle:*",
       ]
       Resource = "*"
       Condition = merge(

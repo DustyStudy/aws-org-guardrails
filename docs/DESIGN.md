@@ -62,7 +62,10 @@ Three statements have no exemption on purpose:
 - `DenyRootUser`: root in member accounts is handled from the management
   account (centralized root access), not from inside the account. Those
   `sts:AssumeRoot` sessions also use the root ARN, so the statement applies
-  only when `aws:AssumedRoot` is absent.
+  only when `aws:AssumedRoot` is absent. `DenyIamUserCredentials` still
+  denies those sessions `iam:CreateLoginProfile`, so nobody can set a root
+  password in a member account until that SCP is detached or the option is
+  turned off.
 - `RequireImdsV2OnLaunch`: it has no legitimate exception.
 
 A test asserts that exactly these statements lack the exemption, so adding a
