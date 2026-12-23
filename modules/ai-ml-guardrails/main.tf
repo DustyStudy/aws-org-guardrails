@@ -32,7 +32,7 @@ locals {
 
   restrict_bedrock_foundation_models_content = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
+    Statement = concat([{
       Sid    = "DenyDisallowedFoundationModels"
       Effect = "Deny"
       # InvokeModel* also covers InvokeModelWithResponseStream and the
@@ -53,7 +53,25 @@ locals {
           "arn:*:bedrock:*:*:application-inference-profile/*",
         ]
       )
-    }]
+      }],
+      # bedrock-mantle authorizes on a project ARN, so the model is only in
+      # bedrock-mantle:Model. These three are all the actions that carry it.
+      # A request without the key is denied (a missing key makes
+      # StringNotLike true). An empty list leaves the condition out, which
+      # denies every model there; null adds no statement.
+      # https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html
+      var.allowed_bedrock_mantle_model_patterns == null ? [] : [merge(
+        {
+          Sid      = "DenyDisallowedMantleModels"
+          Effect   = "Deny"
+          Action   = ["bedrock-mantle:CreateInference", "bedrock-mantle:CountTokens", "bedrock-mantle:CreateFineTuningJob"]
+          Resource = "*"
+        },
+        length(var.allowed_bedrock_mantle_model_patterns) > 0 ? {
+          Condition = { StringNotLike = { "bedrock-mantle:Model" = var.allowed_bedrock_mantle_model_patterns } }
+        } : {}
+      )]
+    )
   })
 
   # Stolen long-term keys are validated and monetized through Bedrock within

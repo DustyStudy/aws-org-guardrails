@@ -534,8 +534,9 @@ stopped there instead of loosening an organization-wide SCP.
   `bedrock:CreateModelInvocationJob` in commercial AWS: probed in GovCloud
   only (run 5).
 - The outside-org SageMaker default bucket deny: attached, never probed.
-- The model allow-list on the `bedrock-mantle` endpoint: the allow-list SCP
-  does not cover that endpoint.
+- The model allow-list on the `bedrock-mantle` endpoint. It is opt-in
+  (`allowed_bedrock_mantle_model_patterns`; without it the allow-list SCP
+  does not cover that endpoint) and has offline tests only.
 - Statements added after v0.6.0 that no row above names: offline tests only.
 - `ram:UpdateResourceShare`, and `sagemaker:UpdateNotebookInstance` for
   anything but root access.
