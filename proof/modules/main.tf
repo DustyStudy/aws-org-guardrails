@@ -261,6 +261,7 @@ resource "aws_iam_role" "notebook" {
 resource "aws_iam_role_policy" "notebook" {
   #checkov:skip=CKV_AWS_355:These EC2 calls are made before the interface exists, or have no resource-level support.
   #checkov:skip=CKV_AWS_290:These EC2 calls are made before the interface exists, or have no resource-level support.
+  #checkov:skip=CKV_AWS_289:SageMaker needs CreateNetworkInterfacePermission to attach the notebook to the subnet.
   name = "network"
   role = aws_iam_role.notebook.id
 
