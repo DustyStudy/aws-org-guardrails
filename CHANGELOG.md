@@ -12,6 +12,14 @@ attaching.
 
 ### Upgrade notes
 
+- `ai-ml-guardrails`: the model allow-list does not reach the
+  `bedrock-mantle` endpoint unless you set the new
+  `allowed_bedrock_mantle_model_patterns`. The default, `null`, renders the
+  same policy as before. List the model IDs your teams use there first;
+  they can differ from the `bedrock-runtime` IDs. The standalone
+  `restrict-bedrock-foundation-models.json` now includes the statement: fill
+  in its placeholders or remove it, or every model on that endpoint is
+  denied.
 - `ai-ml-guardrails`: `bedrock_logging_admin_role_arns` now defaults to
   `["arn:*:iam::*:role/security-*"]`, so `PutModelInvocationLoggingConfiguration`
   is denied to every other role once the policy is attached. Name the role
@@ -57,6 +65,10 @@ attaching.
 - `ai-ml-guardrails` `DenyBedrockToIamUsers` (opt-in): also denies
   `bedrock-mantle:*`. The `bedrock-mantle` endpoint has its own IAM prefix,
   so an IAM user's Bedrock API key or access key still worked there.
+- `ai-ml-guardrails` `restrict-bedrock-foundation-models` (opt-in): a model
+  off the allow-list could still be called on the `bedrock-mantle` endpoint.
+  `allowed_bedrock_mantle_model_patterns` adds a deny there. Tested offline
+  only.
 - `proof/probe.py`: the S3 account public access block probe turned the
   block off when no SCP denied it. It now writes the current setting back.
 - Docs: `deny_iam_user_credentials` (on by default) also denies allowing

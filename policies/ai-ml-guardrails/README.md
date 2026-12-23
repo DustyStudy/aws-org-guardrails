@@ -11,7 +11,7 @@ instances. Use the standalone JSON, or deploy and attach it via
 | File | What it denies |
 |---|---|
 | `deny-disable-bedrock-logging-and-guardrails.json` | Deleting or (outside the roles you list) reconfiguring Bedrock model invocation logging, or deleting a Bedrock Guardrail |
-| `restrict-bedrock-foundation-models.json` | Invoking any Bedrock foundation model not on your allow-list |
+| `restrict-bedrock-foundation-models.json` | Invoking any Bedrock foundation model not on your allow-list, on the `bedrock-runtime` and `bedrock-mantle` endpoints (one list each) |
 | `deny-bedrock-long-term-credentials.json` | Bedrock model discovery, model access and invocation by IAM users (access keys, console passwords, Bedrock API keys), on both the `bedrock` and `bedrock-mantle` endpoints |
 | `deny-bedrock-global-cross-region-inference.json` | Bedrock inference through a global cross-Region inference profile (`global.*`), which can route to any commercial Region |
 | `deny-sagemaker-default-bucket-outside-org.json` | Reading or writing objects in a bucket named like the SageMaker SDK default bucket (`sagemaker-<region>-<account-id>`) that is owned outside your organization |
@@ -133,6 +133,7 @@ module "ai_ml_guardrails" {
   target_ids                                = ["ou-abcd-11111111", "123456789012"]
   enable_restrict_bedrock_foundation_models = true
   allowed_bedrock_model_patterns            = ["anthropic.claude*", "amazon.titan*"]
+  allowed_bedrock_mantle_model_patterns     = ["anthropic.claude*"] # null (default) leaves bedrock-mantle unrestricted
 }
 ```
 
@@ -156,6 +157,17 @@ module "ai_ml_guardrails" {
 - The allow-list denies `bedrock:InvokeModel*`, which covers `InvokeModel`,
   the response and bidirectional streams, and `Converse`/`ConverseStream`.
   Batch inference (`CreateModelInvocationJob`) is not covered.
+- The `bedrock-mantle` endpoint has its own IAM prefix and model IDs, so it
+  has its own list, matched against `bedrock-mantle:Model`. An ID there can
+  differ from the `bedrock-runtime` one: `anthropic.claude-haiku-4-5`, not
+  `anthropic.claude-haiku-4-5-20251001-v1:0`
+  ([Bedrock user guide](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html)).
+  The JSON always includes this statement: fill in its two placeholders, or
+  every model on that endpoint is denied. Remove the statement if you do not
+  want to restrict the endpoint. In Terraform it is opt-in through
+  `allowed_bedrock_mantle_model_patterns`. It covers `CreateInference`,
+  `CountTokens` and `CreateFineTuningJob`, the only actions that carry the
+  key; a request without the key is denied.
 - Bedrock foundation models are versioned and updated by AWS regularly -
   review `AllowedBedrockModelPatterns` periodically so a new model your
   teams need isn't silently blocked.

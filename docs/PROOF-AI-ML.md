@@ -26,7 +26,7 @@ request.
 | `terraform test`, AI/ML modules | `ai-ml-guardrails` 28, `bedrock-logging-enforcement` 12, `ai-agent-iam-auditor` 6, `sagemaker-notebook-exposure` 6 + 7, `bedrock-cost-guardrails` 3, `claude-apps-gateway` 5: all passed |
 | pytest, the three Lambdas | 77 passed (auditor 46, logging enforcement 16, notebook exposure 15) |
 | pytest, AI/ML SCPs evaluated with `aws-us-gov` ARNs (`tests/test_ai_ml_govcloud.py`) | 16 passed |
-| IAM Access Analyzer `ValidatePolicy` (`SERVICE_CONTROL_POLICY`), the seven standalone SCPs | 0 findings each in `aws` and in `aws-us-gov` (GovCloud: 2026-12-07) |
+| IAM Access Analyzer `ValidatePolicy` (`SERVICE_CONTROL_POLICY`), the seven standalone SCPs | 0 findings each in `aws` and in `aws-us-gov` (GovCloud: 2026-12-07). Not re-run since `restrict-bedrock-foundation-models.json` gained its `bedrock-mantle` statement |
 | Checkov (`--framework terraform`, 118 resources) | 331 passed, 0 failed, 23 skipped (2026-09-29; CI runs it on every PR) |
 | Trivy config scan, Gitleaks, `terraform fmt`, TFLint | Run in CI on every PR |
 
@@ -46,6 +46,8 @@ renders and checks the statements.
 | `notebooks_need_vpc_no_internet_no_root` | Notebooks with direct internet access, root access, or no VPC subnets are denied |
 | `sagemaker_requires_kms_keys` | Notebooks and training jobs without a volume or output KMS key are denied |
 | `model_allow_list_keeps_inference_profiles` | With the allow-list on, only the allowed models and inference profiles are exempt from the deny |
+| `mantle_allow_list_is_opt_in` | Without `allowed_bedrock_mantle_model_patterns`, the policy does not mention `bedrock-mantle` |
+| `mantle_allow_list_denies_other_models`, `mantle_empty_allow_list_denies_every_model` | With a list, the three `bedrock-mantle` actions that take a model are denied for any other model; with an empty list, for every model |
 | `bedrock_denied_to_iam_users_only` | The Bedrock deny keys only on `aws:PrincipalType` `User` and `FederatedUser` (roles and Identity Center sessions are untouched) and covers invocation, Bedrock API keys, model discovery and model enablement |
 | `bedrock_iam_user_exemptions_render` | Exempt IAM users are carved out with `ArnNotLike` on `aws:PrincipalArn` |
 | `bedrock_exemption_must_be_an_iam_user` | An exemption that isn't an IAM user ARN is rejected at plan time |

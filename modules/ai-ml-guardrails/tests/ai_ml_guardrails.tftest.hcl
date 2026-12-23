@@ -329,6 +329,58 @@ run "model_allow_list_keeps_inference_profiles" {
   }
 }
 
+run "mantle_allow_list_is_opt_in" {
+  command = plan
+
+  variables {
+    enable_restrict_bedrock_foundation_models = true
+  }
+
+  assert {
+    condition     = !strcontains(aws_organizations_policy.this["restrict-bedrock-foundation-models"].content, "bedrock-mantle")
+    error_message = "Without allowed_bedrock_mantle_model_patterns the policy must not touch bedrock-mantle: it would break teams already using that endpoint."
+  }
+}
+
+run "mantle_allow_list_denies_other_models" {
+  command = plan
+
+  variables {
+    enable_restrict_bedrock_foundation_models = true
+    allowed_bedrock_mantle_model_patterns     = ["openai.gpt-oss-*"]
+  }
+
+  assert {
+    condition = jsondecode(aws_organizations_policy.this["restrict-bedrock-foundation-models"].content).Statement[1] == {
+      Sid       = "DenyDisallowedMantleModels"
+      Effect    = "Deny"
+      Action    = ["bedrock-mantle:CreateInference", "bedrock-mantle:CountTokens", "bedrock-mantle:CreateFineTuningJob"]
+      Resource  = "*"
+      Condition = { StringNotLike = { "bedrock-mantle:Model" = ["openai.gpt-oss-*"] } }
+    }
+    error_message = "Every bedrock-mantle action that takes a model must be denied unless bedrock-mantle:Model is on its own allow-list."
+  }
+}
+
+run "mantle_empty_allow_list_denies_every_model" {
+  command = plan
+
+  variables {
+    enable_restrict_bedrock_foundation_models = true
+    allowed_bedrock_mantle_model_patterns     = []
+  }
+
+  assert {
+    condition = jsondecode(aws_organizations_policy.this["restrict-bedrock-foundation-models"].content).Statement[1] == {
+      Sid      = "DenyDisallowedMantleModels"
+      Effect   = "Deny"
+      Action   = ["bedrock-mantle:CreateInference", "bedrock-mantle:CountTokens", "bedrock-mantle:CreateFineTuningJob"]
+      Resource = "*"
+    }
+    error_message = "An empty list must deny every model on bedrock-mantle, with no condition."
+  }
+}
+
 run "bedrock_denied_to_iam_users_only" {
   command = plan
 
@@ -518,6 +570,10 @@ run "standalone_json_matches_module" {
       "REPLACE_WITH_ALLOWED_MODEL_PATTERN_1",
       "REPLACE_WITH_ALLOWED_MODEL_PATTERN_2",
     ]
+    allowed_bedrock_mantle_model_patterns = [
+      "REPLACE_WITH_ALLOWED_MANTLE_MODEL_PATTERN_1",
+      "REPLACE_WITH_ALLOWED_MANTLE_MODEL_PATTERN_2",
+    ]
   }
 
   assert {
@@ -540,6 +596,7 @@ run "govcloud_exemption_arns_render" {
     enable_deny_sagemaker_default_bucket_outside_org  = true
     enable_deny_bedrock_global_cross_region_inference = true
     allowed_bedrock_model_patterns                    = ["anthropic.claude*", "amazon.titan*"]
+    allowed_bedrock_mantle_model_patterns             = ["openai.gpt-oss-*"]
     bedrock_iam_user_exempt_principal_arns            = ["arn:aws-us-gov:iam::*:user/legacy-bedrock-*"]
     bedrock_logging_admin_role_arns                   = ["arn:aws-us-gov:iam::*:role/security-govcloud-bedrock-logging"]
   }
