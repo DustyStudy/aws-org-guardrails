@@ -1,5 +1,62 @@
 # Release checklist
 
+## v0.7.0
+
+Release branch: `release/v0.7.0`, cut from `main` after PR 81. Scope:
+everything after `v0.6.0`: the 2026-12-13 security review fixes (PR 72), the
+live gaps closed in GovCloud (PR 79), the `bedrock-mantle` model allow-list
+(PR 81), CI and docs changes and dependency bumps. The release commit
+changes docs and one statement of the permissions boundary (below).
+
+### Decisions
+
+- **Version 0.7.0, not 0.6.1.** New inputs
+  (`allowed_bedrock_mantle_model_patterns`, `protected_role_name_prefixes`,
+  `sagemaker_lifecycle_config_admin_role_arns`), a renamed Lambda role, and
+  statements that deny calls v0.6.0 allowed.
+- **The mantle allow-list is off by default in Terraform**, so an upgrade
+  does not cut off teams already using that endpoint. The standalone JSON
+  always includes it.
+- **Boundary change in the release commit.** The first Access Analyzer run
+  reported `IAM_PERMISSIONS_MANAGEMENT_WITH_STAR_IN_RESOURCE` on the
+  permissions boundary, in both partitions. AWS added that check after
+  v0.6.0: the released v0.6.0 boundary now gets it too. The five actions it
+  names moved from the broad Allow to one scoped to the delegated path, which
+  the Deny statements already enforced, so the outcome for callers is the same.
+- **Reviews**: Codex reviewed PR 79's code (two findings fixed, one
+  overruled: the probe empties log buckets its own stack creates) and the
+  boundary change above (no defects). PR 81 had a Claude review only.
+
+### Checks
+
+Run on the release branch (`main` at `602724e` plus the release commit) from
+a clean worktree and a fresh venv, on Windows 11, Terraform 1.16.6.
+
+| # | Check | Expected | Status | Evidence / blocker |
+|---|---|---|---|---|
+| 1 | `pip install --require-hashes -r requirements-dev.txt` | installs | PASS | fresh venv |
+| 2 | `terraform fmt -check -recursive` | no diff | PASS | `scripts/check.sh terraform` |
+| 3 | `terraform validate` on every module, example, the render fixture and the three GovCloud proof stacks | all valid | PASS | |
+| 4 | `terraform test` on every module with a suite | all pass | PASS (1.16.6); 1.9.8 in CI | 153 of 153 across 11 modules (v0.6.0: 142) |
+| 5 | `ruff check .`, `ruff format --check .` | clean | PASS | |
+| 6 | `pytest -q` | all pass | PASS | 632 passed (v0.6.0: 543) |
+| 7 | IAM Access Analyzer, `aws` | 0 blocking | PASS | 2026-12-23, us-east-1, read-only role: default and all-options renders, plus the 7 standalone AI/ML SCPs (0 findings each). Only the known `data-and-compute` [all options] WARNING (R9) and 2 suggestions remain |
+| 8 | IAM Access Analyzer, `aws-us-gov` | 0 blocking | PASS | 2026-12-23, us-gov-west-1, read-only role: same result as row 7 |
+| 9 | Live probes in GovCloud | as documented | PASS | run 5: 69 of 69 probes, 6 of 6 read-backs, 19 of 19 module checks ([docs/PROOF.md](docs/PROOF.md#run-5-2026-12-23-bedrock-api-keys-and-the-lambda-modules-in-govcloud)); stacks destroyed |
+| 10 | Live probes of the `bedrock-mantle` model allow-list, finding suppression and snapshot lock denies | as documented | NOT RUN | offline tests only; README and PROOF.md say so |
+| 11 | CI green on the release PR | all green | OPEN | |
+| 12 | Merge, tag `v0.7.0`, GitHub release | released | OPEN | |
+
+### Residual risks carried forward
+
+R1-R12 and S1-S2, unchanged. New for v0.7.0: AWS does not document what
+`bedrock-mantle:Model` holds for fine-tuned or customized models, so the
+mantle allow-list may deny those calls.
+
+### AWS resources created for this release
+
+None beyond run 5's proof stacks, destroyed on 2026-12-23 (state empty).
+
 ## v0.6.0
 
 Release branch: `release/v0.6.0`, cut from `main` at `654f679` (PR 67, the

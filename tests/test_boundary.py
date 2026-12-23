@@ -228,3 +228,27 @@ def test_pass_role_is_not_granted_by_the_broad_allow(commercial):
     broad = next(s for s in commercial.boundary["Statement"] if s["Sid"] == "AllowWithinBoundary")
     assert "iam:PassRole" in broad["NotAction"]
     assert "iam:CreateServiceLinkedRole" in broad["NotAction"]
+
+
+@pytest.mark.parametrize(
+    ("action", "kind"),
+    [
+        ("iam:AttachRolePolicy", "role"),
+        ("iam:PutRolePolicy", "role"),
+        ("iam:AttachUserPolicy", "user"),
+        ("iam:PutUserPolicy", "user"),
+        ("iam:CreatePolicyVersion", "policy"),
+    ],
+)
+def test_policy_grants_are_scoped_without_the_deny_statements(commercial, action, kind):
+    # Access Analyzer judges each Allow on its own, so the Allows alone must
+    # already stop these outside the delegated path.
+    allows = {
+        **commercial.boundary,
+        "Statement": [s for s in commercial.boundary["Statement"] if s["Effect"] == "Allow"],
+    }
+    context = {"aws:PrincipalAccount": ACCOUNT}
+    outside = Request(action, f"arn:aws:iam::{ACCOUNT}:{kind}/Admin", context)
+    delegated = Request(action, f"arn:aws:iam::{ACCOUNT}:{kind}/workload/app", context)
+    assert evaluate([allows], outside) is Decision.IMPLICIT_DENY
+    assert evaluate([allows], delegated) is Decision.ALLOW

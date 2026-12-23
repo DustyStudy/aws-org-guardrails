@@ -167,6 +167,15 @@ the delegated path, and service-linked roles only for the services in
 Access Analyzer now reports 0 findings, and
 `test_pass_role_is_not_granted_by_the_broad_allow` keeps it that way.
 
+By 2026-12-23 AWS had added a check of the same kind
+(`IAM_PERMISSIONS_MANAGEMENT_WITH_STAR_IN_RESOURCE`), which also flagged the
+released v0.6.0 boundary. The five actions it names (attaching or putting a
+role or user policy, and `iam:CreatePolicyVersion`) moved out of the broad
+Allow in the same way, scoped to the delegated path. The Deny statements
+already limited them to that path, so what a bounded principal can do is
+unchanged. `test_policy_grants_are_scoped_without_the_deny_statements` keeps
+it that way.
+
 The trade-off is that a team adopting a service that needs a new
 service-linked role must add it to the list (or have the platform team create
 the role once).
