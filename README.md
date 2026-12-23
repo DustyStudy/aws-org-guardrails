@@ -23,8 +23,8 @@ deployment tests ran in commercial AWS and in a GovCloud (US) organization.
   against requests such as "a workload role calls `cloudtrail:StopLogging`"
   and asserts the outcome. Plan-time `terraform test` covers inputs,
   AWS limits and wiring.
-- **Result:** as of v0.6.0, 543 Python tests (policy behavior, the evaluator's own
-  semantics, the AI/ML Lambdas and the validation script) and 142 `terraform test`
+- **Result:** as of v0.7.0, 632 Python tests (policy behavior, the evaluator's own
+  semantics, the AI/ML Lambdas and the validation script) and 153 `terraform test`
   runs across all eleven modules, each module with an `aws-us-gov` case.
   IAM Access Analyzer reports no blocking findings on the default and
   all-options renders in both the commercial and GovCloud partitions
@@ -129,7 +129,7 @@ works in every account.
 
 ```hcl
 module "scp_baseline" {
-  source = "github.com/DustyStudy/aws-org-guardrails//modules/scp-baseline?ref=v0.6.0"
+  source = "github.com/DustyStudy/aws-org-guardrails//modules/scp-baseline?ref=v0.7.0"
 
   target_ids = ["ou-ab12-cdefgh34"]
   exempt_principal_arns = [
@@ -187,6 +187,23 @@ command can still write them), so the required CI jobs are the gate.
 `REVIEW.md` holds the rules for Claude Code Review, and
 `.github/CODEOWNERS` lists the risky paths.
 
+## What's new in v0.7.0
+
+Several statements deny more than v0.6.0 did. Read the
+[upgrade notes](CHANGELOG.md#070---2026-12-23) before attaching.
+
+- **`bedrock-mantle` covered:** the opt-in that keeps IAM users out of
+  Bedrock now reaches this second endpoint, and the model allow-list can too
+  (`allowed_bedrock_mantle_model_patterns`, off by default).
+- **Security review fixes:** changes to existing SAML and OIDC providers,
+  credential reactivation, finding suppression, more AWS Config, GuardDuty
+  and Security Hub changes, and default EBS key changes are denied outside
+  exempt roles.
+- **Bedrock logging and SageMaker:** only `security-*` roles can change
+  Bedrock invocation logging by default, notebook lifecycle configurations
+  are locked down, and the KMS requirement covers more job types.
+- **Live-tested in GovCloud:** Bedrock API keys and the three Lambda modules.
+
 ## Status and limits
 
 - **Live-tested in commercial AWS and in GovCloud (US):** the baseline
@@ -234,20 +251,21 @@ command can still write them), so the required CI jobs are the gate.
 
 ## Latest test results
 
-v0.6.0, verified on 2026-12-07 from a fresh clone of `main` at `654f679`,
+v0.7.0, verified on 2026-12-23 from a clean worktree of the release branch,
 Windows 11, Terraform 1.16.6. The release evidence is in
 [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 
 | Check | Result |
 |---|---|
-| `terraform fmt`, `terraform validate` (14 roots plus `proof/govcloud`) | pass |
-| `terraform test` (mocked providers), every module with an `aws-us-gov` case; CI runs 1.9.8 and 1.16.4 | 142 of 142 |
+| `terraform fmt`, `terraform validate` (14 roots plus the three GovCloud proof stacks) | pass |
+| `terraform test` (mocked providers), every module with an `aws-us-gov` case; CI runs 1.9.8 and 1.16.4 | 153 of 153 |
 | `ruff check`, `ruff format --check` | pass |
-| `pytest` (boto3 mocked) | 543 passed |
+| `pytest` (boto3 mocked) | 632 passed |
 | Checkov, Trivy, Gitleaks, zizmor, CodeQL, TFLint (AWS ruleset on every module) | run in CI on the pull request |
-| IAM Access Analyzer `ValidatePolicy`, default and all-options renders plus the standalone AI/ML SCPs | 0 blocking findings in `aws` (2026-12-01) and in `aws-us-gov` (2026-12-07) |
+| IAM Access Analyzer `ValidatePolicy`, default and all-options renders plus the standalone AI/ML SCPs | 0 blocking findings in `aws` and in `aws-us-gov` (2026-12-23) |
 | Live probes in a GovCloud organization: baseline SCPs, region bundle, boundary, five of the seven AI/ML SCPs, Identity Center | 61 of 61 probes and 6 of 6 read-backs matched ([run 4](docs/PROOF.md#run-4-2026-12-07-govcloud)); stack destroyed afterwards |
-| Live delivery of the failure alarms | not run: the detective modules were not deployed |
+| Live run in GovCloud on 2026-12-23: Bedrock API keys, the AI/ML and baseline SCPs, Identity Center, the three Lambda modules | 69 of 69 probes, 6 of 6 read-backs and 19 of 19 module checks matched ([run 5](docs/PROOF.md#run-5-2026-12-23-bedrock-api-keys-and-the-lambda-modules-in-govcloud)); stacks destroyed afterwards |
+| Added since run 4 with offline tests only | the `bedrock-mantle` model allow-list, and every statement [PROOF.md](docs/PROOF.md#not-covered-by-these-runs) does not name |
 
 Access Analyzer ran read-only and created nothing. The live probes ran
 against a proof stack attached to one GovCloud member account.

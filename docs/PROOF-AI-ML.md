@@ -15,7 +15,7 @@ tests (each now includes an `aws-us-gov` run), Lambda unit tests, static
 analysis, and IAM Access Analyzer policy validation. This page lists what
 each covers and the gaps.
 
-Numbers are from a local run on 2026-12-07 (Terraform 1.16.6) unless a row
+Numbers are from a local run on 2026-12-23 (Terraform 1.16.6) unless a row
 says otherwise. CI runs everything except Access Analyzer on every pull
 request.
 
@@ -23,10 +23,10 @@ request.
 
 | Check | Result |
 |---|---|
-| `terraform test`, AI/ML modules | `ai-ml-guardrails` 28, `bedrock-logging-enforcement` 12, `ai-agent-iam-auditor` 6, `sagemaker-notebook-exposure` 6 + 7, `bedrock-cost-guardrails` 3, `claude-apps-gateway` 5: all passed |
+| `terraform test`, AI/ML modules | `ai-ml-guardrails` 37, `bedrock-logging-enforcement` 14, `ai-agent-iam-auditor` 6, `sagemaker-notebook-exposure` 6 + 7, `bedrock-cost-guardrails` 3, `claude-apps-gateway` 5: all passed |
 | pytest, the three Lambdas | 77 passed (auditor 46, logging enforcement 16, notebook exposure 15) |
-| pytest, AI/ML SCPs evaluated with `aws-us-gov` ARNs (`tests/test_ai_ml_govcloud.py`) | 16 passed |
-| IAM Access Analyzer `ValidatePolicy` (`SERVICE_CONTROL_POLICY`), the seven standalone SCPs | 0 findings each in `aws` and in `aws-us-gov` (GovCloud: 2026-12-07). Not re-run since `restrict-bedrock-foundation-models.json` gained its `bedrock-mantle` statement |
+| pytest, AI/ML SCPs evaluated with `aws-us-gov` ARNs (`tests/test_ai_ml_govcloud.py`) | 42 passed |
+| IAM Access Analyzer `ValidatePolicy` (`SERVICE_CONTROL_POLICY`), the seven standalone SCPs | 0 findings each in `aws` and in `aws-us-gov` (2026-12-23) |
 | Checkov (`--framework terraform`, 118 resources) | 331 passed, 0 failed, 23 skipped (2026-09-29; CI runs it on every PR) |
 | Trivy config scan, Gitleaks, `terraform fmt`, TFLint | Run in CI on every PR |
 

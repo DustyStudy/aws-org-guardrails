@@ -28,17 +28,32 @@ locals {
     "arn:${local.p}:iam::*:role/aws-service-role/${service}/*"
   ]
 
+  # Actions that change what a role, user or policy can do.
+  policy_grant_actions = [
+    "iam:AttachRolePolicy",
+    "iam:AttachUserPolicy",
+    "iam:CreatePolicyVersion",
+    "iam:PutRolePolicy",
+    "iam:PutUserPolicy",
+  ]
+
   boundary_statements = [
     {
       # A boundary is a ceiling, not a grant, so a broad Allow is safe here:
-      # the Deny statements below carve out the escalation paths. PassRole and
-      # service-linked role creation are left out of the broad Allow and
-      # granted on scoped resources instead, so the Allow is safe on its own
-      # and IAM Access Analyzer reports no findings for it.
+      # the Deny statements below carve out the escalation paths. PassRole,
+      # service-linked role creation and granting policies are left out of the
+      # broad Allow and granted on scoped resources instead, so the Allow is
+      # safe on its own and IAM Access Analyzer reports no findings for it.
       Sid       = "AllowWithinBoundary"
       Effect    = "Allow"
-      NotAction = ["iam:PassRole", "iam:CreateServiceLinkedRole"]
+      NotAction = concat(["iam:PassRole", "iam:CreateServiceLinkedRole"], local.policy_grant_actions)
       Resource  = "*"
+    },
+    {
+      Sid      = "AllowPolicyGrantsOnDelegatedPath"
+      Effect   = "Allow"
+      Action   = local.policy_grant_actions
+      Resource = [local.delegated_arn, local.delegated_user_arn, local.delegated_policy_arn]
     },
     {
       Sid      = "AllowPassDelegatedRoles"

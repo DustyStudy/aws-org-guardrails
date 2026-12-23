@@ -430,8 +430,10 @@ A run with model access enabled would show the calls completing.
 
 ## Run 5 (2026-12-23): Bedrock API keys and the Lambda modules, in GovCloud
 
-Run on unreleased code after v0.6.0, in one GovCloud member account. Every
-stack was destroyed afterwards.
+Run on the code released as v0.7.0, before two later changes: the
+`bedrock-mantle` model allow-list, and moving five IAM actions from the
+boundary's broad Allow to a scoped one. Run in one GovCloud member account.
+Every stack was destroyed afterwards.
 
 ### Detective and remediation modules: 19 of 19 checks passed
 
@@ -537,7 +539,7 @@ stopped there instead of loosening an organization-wide SCP.
 - The model allow-list on the `bedrock-mantle` endpoint. It is opt-in
   (`allowed_bedrock_mantle_model_patterns`; without it the allow-list SCP
   does not cover that endpoint) and has offline tests only.
-- Statements added after v0.6.0 that no row above names: offline tests only.
+- Statements added in v0.7.0 that no row above names: offline tests only.
 - `ram:UpdateResourceShare`, and `sagemaker:UpdateNotebookInstance` for
   anything but root access.
 - Bedrock invocation logging was not configured in the account, so the
