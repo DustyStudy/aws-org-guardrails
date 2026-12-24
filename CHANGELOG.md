@@ -6,9 +6,13 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Fixes from the 2026-12-13 security review. Several statements now deny
-calls that earlier releases allowed; read the upgrade notes before
-attaching.
+## [0.7.0] - 2026-12-23
+
+Minor, not patch: new module inputs, and several statements now deny calls
+that earlier releases allowed. Read the upgrade notes before attaching.
+Contains the fixes from the 2026-12-13 security review and from the
+2026-12-23 GovCloud live test
+([docs/PROOF.md](docs/PROOF.md#run-5-2026-12-23-bedrock-api-keys-and-the-lambda-modules-in-govcloud)).
 
 ### Upgrade notes
 
@@ -99,6 +103,11 @@ attaching.
   `backup:DeleteBackupVaultNotifications` and `ec2:LockSnapshot`.
 - `data-and-compute/ProtectEbsDefaultEncryption`: also denies
   `ec2:ModifyEbsDefaultKmsKeyId` and `ec2:ResetEbsDefaultKmsKeyId`.
+- Permissions boundary: attaching or putting role and user policies, and
+  `iam:CreatePolicyVersion`, are now allowed on the delegated path only
+  instead of in the broad Allow. The Deny statements already limited them to
+  that path, so nothing else changes. Clears a check IAM Access Analyzer
+  added after v0.6.0 (`IAM_PERMISSIONS_MANAGEMENT_WITH_STAR_IN_RESOURCE`).
 - Permissions boundary: `DenyRoleChangesOutsideDelegatedPath` also denies
   `iam:UpdateRole`, `iam:TagRole` and `iam:UntagRole`.
 - Docs overstated the boundary: it closes IAM escalation paths only.
@@ -750,7 +759,8 @@ what a policy denies. Details are in `RELEASE_CHECKLIST.md`.
 - CI: fmt, validate, TFLint, terraform test on Terraform 1.9 and 1.16,
   ruff, pytest, Checkov, Trivy and Gitleaks.
 
-[Unreleased]: https://github.com/DustyStudy/aws-org-guardrails/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/DustyStudy/aws-org-guardrails/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/DustyStudy/aws-org-guardrails/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/DustyStudy/aws-org-guardrails/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/DustyStudy/aws-org-guardrails/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/DustyStudy/aws-org-guardrails/compare/v0.3.0...v0.4.0
