@@ -49,7 +49,7 @@ deployment tests ran in commercial AWS and in a GovCloud (US) organization.
 
 A two-minute film on how the policies are tested, attached and proven live (synthetic narration, transcript below):
 
-https://github.com/user-attachments/assets/aed93240-013d-4d83-88b5-8c642314b6d0
+https://github.com/user-attachments/assets/aeb76328-f0c5-4f0f-a2ae-8d55f78b4332
 
 <details>
 <summary>Transcript</summary>
