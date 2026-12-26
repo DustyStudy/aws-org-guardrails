@@ -47,6 +47,45 @@ deployment tests ran in commercial AWS and in a GovCloud (US) organization.
 
 ## How it fits together
 
+A two-minute film on how the policies are tested, attached and proven live (synthetic narration, transcript below):
+
+https://github.com/user-attachments/assets/aed93240-013d-4d83-88b5-8c642314b6d0
+
+<details>
+<summary>Transcript</summary>
+
+One account becomes ten. Then a hundred. More teams. More people with admin rights.
+
+Then one call, in one account. `StopLogging`. And its audit trail goes dark.
+
+The usual answer is a policy. But policies can fail silently. One wrong word in a condition, and there's no error. It just stops protecting you.
+
+This is AWS Org Guardrails. Terraform modules for service control policies, a permissions boundary, and Identity Center permission sets that carry it.
+
+The difference? These policies are tested as behavior. Terraform renders the exact JSON. The test suite asks: what if a workload role calls `StopLogging`? Denied.
+
+Now, the broken policy. The call gets through, so the test fails. Before anything is attached.
+
+Attach it to an organizational unit, and every account beneath it is covered. At once.
+
+Stop CloudTrail? Denied. Delete GuardDuty? Denied. Create an access key? Denied. Open up S3? Denied. Launch without IMDSv2? Denied.
+
+Most rules exempt only the roles you name, so they can still make repairs.
+
+App teams still create their own roles. But every role must carry the same boundary. And they can't take it off.
+
+AI gets guardrails too. Protect Bedrock logging. Allow only the models you approve. And lock down SageMaker notebooks.
+
+And it's tested live. Thirty-one of thirty-one probes matched in commercial AWS. Sixty-nine of sixty-nine in GovCloud. Early attempts exposed real defects. Those are fixed.
+
+Start with a sandbox OU. And remember, SCPs never apply to the management account.
+
+AWS Org Guardrails. Free, and open source. Set the rule once. Cover every account beneath it.
+
+On-screen notes: the model allow-list is optional and off by default. The IMDSv2 launch rule exempts no one. The two counts are the final results of separate runs, and not every statement or module is live-tested: `claude-apps-gateway` and `bedrock-cost-guardrails` have never been deployed ([docs/PROOF.md](docs/PROOF.md)).
+
+</details>
+
 ```mermaid
 flowchart TB
   subgraph render["modules/policies: renders JSON offline, no AWS provider"]
