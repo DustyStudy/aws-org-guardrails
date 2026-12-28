@@ -28,11 +28,47 @@ output to evaluate the policies.
 | `deny_ses_to_iam_users` | `false` | Deny every SES action to IAM users and to the `sts:GetFederationToken` sessions their keys mint (leaked keys used for SES and SMTP abuse). Roles and Identity Center sessions are not matched. Breaks SES SMTP senders that are not exempted. |
 | `ses_iam_user_exempt_principal_arns` | `[]` | IAM user ARN patterns that keep SES, such as `arn:aws:iam::*:user/ses-smtp-*`. Covers the user's own keys only: `GetFederationToken` sessions of an exempt user (`arn:<partition>:sts::<account>:federated-user/<name>`) stay denied. A name made only of wildcards (`user/*`) is rejected. |
 | `third_party_vendor_networks` | `{}` | Per outside vendor, the role or user ARN patterns its credentials belong to (`principal_arns`) and the source CIDRs it publishes (`source_cidrs`). Each entry adds a core statement denying those principals access from any other address, so a credential stolen from the vendor (Fireworks AI, 2026) fails from the attacker's network. AWS service calls on the caller's behalf are skipped; exempt roles are unaffected. Breaks the vendor if its egress ranges change or it reaches AWS through a VPC endpoint, and does not stop an attacker running code on the vendor's own machines. List roles the vendor chains into too: their sessions carry their own ARN. |
+| `deny_instance_credentials_outside_vpc` | `false` | Deny every action to EC2 instance role credentials unless the call goes through a VPC endpoint in the instance's own VPC or comes from `instance_credential_egress_cidrs`, so credentials taken from instance metadata fail on an attacker's machine (AWS, 2026-12-19). Goes in `core`. Exempt roles, other principals (Lambda, IAM users, Identity Center) and calls AWS services make for the instance are not matched. Read [Before you restrict instance credentials](#before-you-restrict-instance-credentials) first. |
+| `instance_credential_egress_cidrs` | `[]` | Public IPv4 and IPv6 ranges (NAT gateways, Elastic IPs, egress proxies) instance role credentials may also be used from. Empty means VPC endpoints only. A `/0` range is rejected. List only addresses you control: every instance's credentials work from all of them. |
 | `protected_role_name_prefixes` | `["OrganizationAccountAccessRole", "security-"]` | Roles only exempt principals may change. A prefix made only of wildcards is rejected. |
 | `boundary_policy_name` | `"workload-permissions-boundary"` | Boundary policy name the boundary refers to itself by. |
 | `boundary_policy_path` | `"/"` | Boundary policy path. |
 | `delegated_role_path` | `"/workload/"` | Path where bounded principals may manage and pass roles, and change users and customer managed policies. A literal path: `/` and the wildcards `*` and `?` are rejected. Only principals that carry this boundary may live under it (see below). |
 | `service_linked_role_services` | ECS, EKS, ELB, RDS, Auto Scaling and others | Services whose service-linked roles bounded principals may create. |
+
+## Before you restrict instance credentials
+
+`deny_instance_credentials_outside_vpc` denies every action, so an instance
+on an unexpected network path loses all AWS access, Systems Manager
+included. These break:
+
+- instances that reach a public AWS endpoint from an address not in
+  `instance_credential_egress_cidrs`. This includes services with no VPC
+  endpoint in the instance's Region, and IPv6 egress when only IPv4 ranges
+  are listed;
+- instances that use interface endpoints shared from a central VPC.
+  `aws:SourceVpc` is then the central VPC, not the instance's, and an egress
+  range does not help because endpoint calls carry no `aws:SourceIp`;
+- AWS services and agents that take the instance role's credentials and call
+  from their own network without `aws:ViaAWSService`. AWS documents a
+  separate key, `aws:ViaAWSMCPService`, for its managed MCP servers; the
+  statement does not check it.
+
+To roll out, search CloudTrail for events with
+`userIdentity.sessionContext.ec2RoleDelivery` set, and list those whose
+`vpcEndpointId` is missing or belongs to another VPC and whose
+`sourceIPAddress` is not one of your egress ranges. Ignore those whose
+`sourceIPAddress` is an AWS service name. Data events (S3 objects,
+for example) appear only if the trail records them. Add the missing endpoints
+or ranges, attach to a test OU, then widen. To roll back, set the variable to
+`false` and apply from a role that is not an instance role affected by it.
+
+Not covered: the management account, which SCPs do not affect; code the
+attacker runs in the instance's VPC or behind a listed egress address; roles
+the instance assumes, whose sessions do not carry the instance keys;
+container credentials (EKS IRSA and Pod Identity, ECS task roles); and
+`sts:GetCallerIdentity`, which cannot be denied. Require IMDSv2 as well: the
+statement limits stolen credentials, not the theft.
 
 ## Permissions boundary
 

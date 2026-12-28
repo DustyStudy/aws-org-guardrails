@@ -283,6 +283,32 @@ locals {
         })
       }
     ],
+    var.deny_instance_credentials_outside_vpc ? [
+      {
+        # Role credentials read from instance metadata work from anywhere
+        # until they expire. ec2:SourceInstanceArn is present only on
+        # credentials delivered to an instance, so other principals never
+        # match. aws:SourceVpc is present only on VPC endpoint calls, so
+        # StringNotEquals denies public endpoint calls as well as an endpoint
+        # in another VPC, unless aws:SourceIp is a listed egress range.
+        # aws:SourceIp is absent on endpoint calls, so NotIpAddress never lets
+        # another VPC's endpoint through. Calls a service makes for the
+        # instance (S3 to KMS) lose the VPC context, so they are skipped.
+        # Limits: a role the instance assumes has its own session without
+        # these keys, and sts:GetCallerIdentity cannot be denied.
+        Sid      = "DenyInstanceCredentialsOutsideVpc"
+        Effect   = "Deny"
+        Action   = ["*"]
+        Resource = "*"
+        Condition = merge(local.exempt, {
+          Null            = { "ec2:SourceInstanceArn" = "false" }
+          StringNotEquals = { "aws:SourceVpc" = "$${aws:Ec2InstanceSourceVpc}" }
+          BoolIfExists    = { "aws:ViaAWSService" = "false" }
+          }, length(var.instance_credential_egress_cidrs) > 0 ? {
+          NotIpAddress = { "aws:SourceIp" = var.instance_credential_egress_cidrs }
+        } : {})
+      },
+    ] : [],
   )
 
   security_services_statements = concat([

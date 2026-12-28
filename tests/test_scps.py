@@ -896,3 +896,102 @@ def test_known_limit_a_session_chained_from_the_vendor_role_is_not_covered(vendo
     # ARN, so it must be listed too. This pins the behavior so the docs stay true.
     chained = f"arn:aws:iam::{ACCOUNT}:role/eval-dataset-reader"
     assert decide(vendor_locked, vendor_req("s3:GetObject", chained, ATTACKER_IP)) is Decision.ALLOW
+
+
+# --- EC2 instance role credentials used away from the VPC (AWS, 2026-12-19) --
+
+HOME_VPC = "vpc-0aaa1111"
+NAT_IP = "203.0.113.5"
+
+
+def instance_req(action="s3:GetObject", principal=WORKLOAD, **extra):
+    # What IAM sees on any call signed with credentials delivered to an instance.
+    delivered = {
+        "ec2:SourceInstanceArn": INSTANCE,
+        "aws:Ec2InstanceSourceVpc": HOME_VPC,
+        "aws:Ec2InstanceSourcePrivateIPv4": "10.0.1.20",
+        "aws:ViaAWSService": "false",
+    }
+    return req(action, principal, **{**delivered, **extra})
+
+
+def test_instance_credentials_are_unrestricted_by_default(commercial):
+    assert "DenyInstanceCredentialsOutsideVpc" not in commercial.scps_raw["core"]
+    assert decide(commercial, instance_req(**{"aws:SourceIp": ATTACKER_IP})) is Decision.ALLOW
+
+
+@pytest.mark.parametrize("action", ["s3:GetObject", "sts:AssumeRole", "iam:ListRoles", "ec2:DescribeInstances"])
+@pytest.mark.parametrize(
+    "network",
+    [
+        {"aws:SourceIp": ATTACKER_IP},
+        {"aws:SourceIp": "2001:db8:ffff::1"},
+        # The attacker's own VPC endpoint: no aws:SourceIp, another VPC.
+        {"aws:SourceVpc": "vpc-0bbb2222"},
+        {"aws:SourceVpc": "vpc-0bbb2222", "aws:VpcSourceIp": "10.0.1.20"},
+        # VPC IDs are compared exactly, without wildcards or case folding.
+        {"aws:SourceVpc": f"{HOME_VPC}0"},
+        {"aws:SourceVpc": HOME_VPC.upper()},
+        # Neither network key is present.
+        {},
+    ],
+)
+def test_stolen_instance_credentials_fail_away_from_the_vpc(
+    instance_creds_locked, instance_creds_egress, action, network
+):
+    for rendered in (instance_creds_locked, instance_creds_egress):
+        assert decide(rendered, instance_req(action, **network)) is Decision.EXPLICIT_DENY
+
+
+def test_missing_via_service_key_does_not_open_the_instance_credential_deny(instance_creds_locked):
+    stolen = {"ec2:SourceInstanceArn": INSTANCE, "aws:Ec2InstanceSourceVpc": HOME_VPC, "aws:SourceIp": ATTACKER_IP}
+    assert decide(instance_creds_locked, req("s3:GetObject", **stolen)) is Decision.EXPLICIT_DENY
+
+
+def test_instance_credentials_work_through_an_endpoint_in_their_own_vpc(instance_creds_locked, instance_creds_egress):
+    for rendered in (instance_creds_locked, instance_creds_egress):
+        assert decide(rendered, instance_req(**{"aws:SourceVpc": HOME_VPC})) is Decision.ALLOW
+
+
+@pytest.mark.parametrize("source_ip", [NAT_IP, "2001:db8:1::25"])
+def test_public_endpoint_calls_need_a_listed_egress_range(instance_creds_locked, instance_creds_egress, source_ip):
+    request = instance_req(**{"aws:SourceIp": source_ip})
+    assert decide(instance_creds_egress, request) is Decision.ALLOW
+    # Without the list only VPC endpoints work.
+    assert decide(instance_creds_locked, request) is Decision.EXPLICIT_DENY
+
+
+def test_aws_service_calls_for_an_instance_are_skipped(instance_creds_locked):
+    # S3 calling KMS for the instance carries no aws:SourceVpc.
+    request = instance_req("kms:Decrypt", **{"aws:ViaAWSService": "true"})
+    assert decide(instance_creds_locked, request) is Decision.ALLOW
+
+
+@pytest.mark.parametrize(
+    ("principal", "extra"),
+    [
+        # Lambda functions, Identity Center sessions and IAM users.
+        (WORKLOAD, {"lambda:SourceFunctionArn": f"arn:aws:lambda:us-east-1:{ACCOUNT}:function:etl"}),
+        (f"arn:aws:iam::{ACCOUNT}:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_Admin_0abc", {}),
+        (IAM_USER, {}),
+    ],
+)
+def test_other_principals_are_untouched_by_the_instance_credential_deny(instance_creds_locked, principal, extra):
+    for network in ({"aws:SourceIp": ATTACKER_IP}, {"aws:SourceVpc": "vpc-0bbb2222"}):
+        request = req("s3:GetObject", principal, **{"aws:ViaAWSService": "false", **network, **extra})
+        assert decide(instance_creds_locked, request) is Decision.ALLOW
+
+
+def test_exempt_roles_keep_working_from_an_instance_anywhere(instance_creds_locked):
+    request = instance_req("s3:GetObject", BREAKGLASS, **{"aws:SourceIp": ATTACKER_IP})
+    assert decide(instance_creds_locked, request) is Decision.ALLOW
+
+
+def test_known_limits_of_the_instance_credential_deny(instance_creds_egress):
+    # Documented limits, pinned so the docs stay true. Endpoints shared from a
+    # central VPC carry that VPC's ID and are denied; a role the instance
+    # assumes has a session without the instance keys and is not covered.
+    shared_endpoint = instance_req(**{"aws:SourceVpc": "vpc-0cccc333"})
+    chained = req("s3:GetObject", **{"aws:SourceIp": ATTACKER_IP, "aws:ViaAWSService": "false"})
+    assert decide(instance_creds_egress, shared_endpoint) is Decision.EXPLICIT_DENY
+    assert decide(instance_creds_egress, chained) is Decision.ALLOW

@@ -6,6 +6,23 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- `core` bundle: optional `DenyInstanceCredentialsOutsideVpc` statement
+  (`deny_instance_credentials_outside_vpc`, off by default) denies every
+  action to EC2 instance role credentials unless the call goes through a VPC
+  endpoint in the instance's own VPC or comes from a range in
+  `instance_credential_egress_cidrs` (empty by default). Exempt roles and
+  calls AWS services make for the instance are skipped. Threat: [AWS
+  Security Blog, 2026-12-19](https://aws.amazon.com/blogs/security/how-to-detect-and-defend-against-artex-ai-agent-activity-in-your-aws-environment/):
+  instance credentials taken from the metadata service were the way in for
+  about a third of the ARTEX events AWS describes, and were then used from
+  the attacker's own infrastructure. **Check before enabling:** instances
+  that reach AWS from an unlisted public address, or through VPC endpoints
+  in another VPC, lose all access; see the
+  [`policies` inputs](modules/policies/README.md#inputs). Not live-probed
+  yet.
+
 ## [0.7.0] - 2026-12-23
 
 Minor, not patch: new module inputs, and several statements now deny calls
