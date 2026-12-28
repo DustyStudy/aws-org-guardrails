@@ -50,6 +50,8 @@ def all_options(partition: str) -> dict:
                 "source_cidrs": ["203.0.113.0/24", "2001:db8::/32"],
             }
         },
+        "deny_instance_credentials_outside_vpc": True,
+        "instance_credential_egress_cidrs": ["203.0.113.0/24", "2001:db8::/32"],
         "require_imds_hop_limit_one": True,
         "deny_athena_results_bucket_outside_org": True,
         "deny_emr_log_bucket_outside_org": True,

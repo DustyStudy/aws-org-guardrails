@@ -89,6 +89,16 @@ variable "third_party_vendor_networks" {
   default = {}
 }
 
+variable "deny_instance_credentials_outside_vpc" {
+  type    = bool
+  default = false
+}
+
+variable "instance_credential_egress_cidrs" {
+  type    = list(string)
+  default = []
+}
+
 module "policies" {
   source = "../../../modules/policies"
 
@@ -118,6 +128,9 @@ module "policies" {
   session_manager_preferences_exempt_principal_arns = var.session_manager_preferences_exempt_principal_arns
 
   third_party_vendor_networks = var.third_party_vendor_networks
+
+  deny_instance_credentials_outside_vpc = var.deny_instance_credentials_outside_vpc
+  instance_credential_egress_cidrs      = var.instance_credential_egress_cidrs
 }
 
 output "scp_policies" {

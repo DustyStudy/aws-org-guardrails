@@ -85,6 +85,22 @@ run "govcloud_partition_flows_into_the_policies" {
   }
 }
 
+run "instance_credential_inputs_reach_the_core_bundle" {
+  command = plan
+
+  variables {
+    deny_instance_credentials_outside_vpc = true
+    instance_credential_egress_cidrs      = ["203.0.113.0/28"]
+  }
+
+  assert {
+    condition = one([
+      for s in jsondecode(aws_organizations_policy.this["core"].content).Statement : s.Condition.NotIpAddress["aws:SourceIp"] if s.Sid == "DenyInstanceCredentialsOutsideVpc"
+    ]) == ["203.0.113.0/28"]
+    error_message = "Both instance credential inputs must be passed to the policies module."
+  }
+}
+
 run "refuses_to_exceed_five_scps_per_target" {
   command = plan
 

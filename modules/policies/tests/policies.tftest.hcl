@@ -341,6 +341,79 @@ run "vendor_name_must_fit_a_sid" {
   expect_failures = [var.third_party_vendor_networks]
 }
 
+run "instance_credential_statement_is_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = !strcontains(output.scp_policies["core"], "DenyInstanceCredentialsOutsideVpc")
+    error_message = "DenyInstanceCredentialsOutsideVpc must be opt-in: it cuts off instances without VPC endpoints."
+  }
+}
+
+run "instance_credential_statement_requires_the_instance_vpc" {
+  command = plan
+
+  variables {
+    deny_instance_credentials_outside_vpc = true
+  }
+
+  assert {
+    condition = jsonencode(one([
+      for s in jsondecode(output.scp_policies["core"]).Statement : s.Condition if s.Sid == "DenyInstanceCredentialsOutsideVpc"
+      ])) == jsonencode({
+      ArnNotLike      = { "aws:PrincipalArn" = var.exempt_principal_arns }
+      BoolIfExists    = { "aws:ViaAWSService" = "false" }
+      Null            = { "ec2:SourceInstanceArn" = "false" }
+      StringNotEquals = { "aws:SourceVpc" = "$${aws:Ec2InstanceSourceVpc}" }
+    })
+    error_message = "Without egress ranges the deny must allow only VPC endpoints in the instance's own VPC, skip AWS service calls, and carry the role exemption."
+  }
+}
+
+run "instance_credential_statement_accepts_listed_egress_ranges" {
+  command = plan
+
+  variables {
+    deny_instance_credentials_outside_vpc = true
+    instance_credential_egress_cidrs      = ["203.0.113.0/28", "2001:db8:1::/48"]
+  }
+
+  assert {
+    condition = jsonencode(one([
+      for s in jsondecode(output.scp_policies["core"]).Statement : s.Condition if s.Sid == "DenyInstanceCredentialsOutsideVpc"
+      ])) == jsonencode({
+      ArnNotLike      = { "aws:PrincipalArn" = var.exempt_principal_arns }
+      BoolIfExists    = { "aws:ViaAWSService" = "false" }
+      NotIpAddress    = { "aws:SourceIp" = ["203.0.113.0/28", "2001:db8:1::/48"] }
+      Null            = { "ec2:SourceInstanceArn" = "false" }
+      StringNotEquals = { "aws:SourceVpc" = "$${aws:Ec2InstanceSourceVpc}" }
+    })
+    error_message = "Egress ranges must narrow the deny, not replace the VPC check."
+  }
+}
+
+run "instance_egress_range_cannot_be_everything" {
+  command = plan
+
+  variables {
+    deny_instance_credentials_outside_vpc = true
+    instance_credential_egress_cidrs      = ["203.0.113.0/28", "::/0"]
+  }
+
+  expect_failures = [var.instance_credential_egress_cidrs]
+}
+
+run "instance_egress_range_must_be_a_cidr" {
+  command = plan
+
+  variables {
+    deny_instance_credentials_outside_vpc = true
+    instance_credential_egress_cidrs      = ["203.0.113.5"]
+  }
+
+  expect_failures = [var.instance_credential_egress_cidrs]
+}
+
 run "boundary_references_itself_by_account_variable" {
   command = plan
 

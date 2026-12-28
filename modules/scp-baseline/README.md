@@ -46,6 +46,8 @@ allow both regions, for accounts that call them.
 | `deny_ses_to_iam_users` | `false` | Passed to `policies`. |
 | `ses_iam_user_exempt_principal_arns` | `[]` | Passed to `policies`. |
 | `third_party_vendor_networks` | `{}` | Passed to `policies`. |
+| `deny_instance_credentials_outside_vpc` | `false` | Passed to `policies`. |
+| `instance_credential_egress_cidrs` | `[]` | Passed to `policies`. |
 | `protected_role_name_prefixes` | see `policies` | Passed to `policies`. |
 | `name_prefix` | `"guardrails"` | SCP names are `<name_prefix>-<bundle>`. |
 | `tags` | `{}` | Tags for every SCP. |

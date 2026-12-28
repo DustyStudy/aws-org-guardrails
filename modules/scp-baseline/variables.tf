@@ -214,6 +214,18 @@ variable "third_party_vendor_networks" {
   default = {}
 }
 
+variable "deny_instance_credentials_outside_vpc" {
+  description = "Deny EC2 instance role credentials used anywhere but through a VPC endpoint in the instance's own VPC or from instance_credential_egress_cidrs. Off by default; check CloudTrail for instance role calls without a vpcEndpointId first."
+  type        = bool
+  default     = false
+}
+
+variable "instance_credential_egress_cidrs" {
+  description = "Public ranges instance role credentials may also be used from when deny_instance_credentials_outside_vpc is true. Empty means VPC endpoints only."
+  type        = list(string)
+  default     = []
+}
+
 variable "protected_role_name_prefixes" {
   description = "Role name prefixes only exempt principals may change."
   type        = list(string)

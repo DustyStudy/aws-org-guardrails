@@ -29,6 +29,9 @@ module "policies" {
   session_manager_preferences_exempt_principal_arns = var.session_manager_preferences_exempt_principal_arns
 
   third_party_vendor_networks = var.third_party_vendor_networks
+
+  deny_instance_credentials_outside_vpc = var.deny_instance_credentials_outside_vpc
+  instance_credential_egress_cidrs      = var.instance_credential_egress_cidrs
 }
 
 locals {

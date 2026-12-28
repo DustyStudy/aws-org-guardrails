@@ -308,6 +308,35 @@ variable "third_party_vendor_networks" {
   }
 }
 
+variable "deny_instance_credentials_outside_vpc" {
+  description = <<-EOT
+    Deny every action to EC2 instance role credentials used anywhere but
+    through a VPC endpoint in the instance's own VPC, or from a range in
+    instance_credential_egress_cidrs, so credentials taken from instance
+    metadata fail on an attacker's machine. Off by default: it cuts off
+    instances that reach AWS through an unlisted public address or through
+    VPC endpoints shared from another VPC. First check CloudTrail for
+    instance role calls without a vpcEndpointId.
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "instance_credential_egress_cidrs" {
+  description = "Public IPv4 and IPv6 ranges (NAT gateways, Elastic IPs, egress proxies) instance role credentials may also be used from when deny_instance_credentials_outside_vpc is set. Empty means VPC endpoints only. List only addresses this organization controls: the credentials of every instance work from them."
+  type        = list(string)
+  default     = []
+  nullable    = false
+
+  validation {
+    # A /0 range would allow every address and make the statement a no-op.
+    condition = alltrue([
+      for cidr in var.instance_credential_egress_cidrs : can(cidrhost(cidr, 0)) && !endswith(cidr, "/0")
+    ])
+    error_message = "Each egress range must be a CIDR such as 203.0.113.0/24, and not /0."
+  }
+}
+
 variable "protected_role_name_prefixes" {
   description = "Role name prefixes that only exempt principals may modify or delete (the org access role, security tooling roles and so on)."
   type        = list(string)

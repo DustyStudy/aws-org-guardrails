@@ -27,9 +27,14 @@ def ssc_locked() -> RenderedPolicies:
             "deny_ses_to_iam_users": True,
             "ses_iam_user_exempt_principal_arns": ["arn:aws:iam::*:user/ses-smtp-*"],
             "third_party_vendor_networks": VENDOR_NETWORKS,
+            "deny_instance_credentials_outside_vpc": True,
+            "instance_credential_egress_cidrs": EGRESS_CIDRS,
         }
     )
 
+
+# Documentation ranges standing in for NAT gateways, IPv4 and IPv6.
+EGRESS_CIDRS = ["203.0.113.0/28", "2001:db8:1::/48"]
 
 # Two vendors with realistic list lengths. Addresses are documentation ranges.
 VENDOR_NETWORKS = {
@@ -47,6 +52,18 @@ VENDOR_NETWORKS = {
 @pytest.fixture(scope="session")
 def vendor_locked() -> RenderedPolicies:
     return render(extra_vars={"third_party_vendor_networks": VENDOR_NETWORKS})
+
+
+@pytest.fixture(scope="session")
+def instance_creds_locked() -> RenderedPolicies:
+    return render(extra_vars={"deny_instance_credentials_outside_vpc": True})
+
+
+@pytest.fixture(scope="session")
+def instance_creds_egress() -> RenderedPolicies:
+    return render(
+        extra_vars={"deny_instance_credentials_outside_vpc": True, "instance_credential_egress_cidrs": EGRESS_CIDRS}
+    )
 
 
 @pytest.fixture(scope="session")
