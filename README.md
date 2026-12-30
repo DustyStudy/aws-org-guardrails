@@ -162,7 +162,7 @@ Terraform renders the policies. The tests evaluate that exact JSON against reque
 
 ## Proven
 
-Live runs used the author's own AWS organizations. Early attempts exposed defects that static checks had missed. Those are fixed and written up.
+Live runs used the author's own AWS organizations. Counts are each run's final results.
 
 | Check | Result |
 |---|---|

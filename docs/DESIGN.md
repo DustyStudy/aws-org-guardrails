@@ -47,10 +47,8 @@ protected. `DenyProtectedRoleChanges` denies `iam:CreateRole` as well as
 every change to a protected role, and the `policies` module refuses an
 exempt role whose name does not start with a protected prefix. Without both,
 any administrator in a member account could create a role called
-`security-breakglass` and inherit its exemption from every guardrail. This
-gap was found while planning the first organization-wide rollout, before
-any account ran with it. `test_nobody_can_create_a_role_named_like_an_exempt_principal`
-now covers it.
+`security-breakglass` and inherit its exemption from every guardrail.
+`test_nobody_can_create_a_role_named_like_an_exempt_principal` covers it.
 
 Because exempt roles cannot be created inside a member account, create them
 from the management account, for example with a service-managed StackSet
@@ -149,55 +147,42 @@ which resource runs as which role. Keep privileged compute out of reach of
 bounded principals (another account, or tags their identity policies
 exclude) or deny those actions on it explicitly.
 
-### What Access Analyzer caught
+### PassRole and policy grants are scoped in the Allow too
 
-The first version used a plain `Allow * on *`. The Deny statements already
-limited `iam:PassRole` to the delegated path, and the behavior tests passed.
-IAM Access Analyzer still reported a SECURITY_WARNING
-(`PASS_ROLE_WITH_STAR_IN_ACTION_AND_RESOURCE`) and a warning for
-`iam:CreateServiceLinkedRole` on `*`, because it judges each Allow statement
-on its own.
+The Deny statements limit `iam:PassRole` and policy grants to the delegated
+path. IAM Access Analyzer judges each Allow statement on its own, so a plain
+`Allow * on *` would leave the boundary depending on a separate Deny staying
+correct. The broad Allow therefore uses `NotAction` to leave out:
 
-That is a fair objection, not a false positive: the safety of the boundary
-depended on a separate Deny staying correct. The broad Allow now uses
-`NotAction` to leave out `iam:PassRole` and `iam:CreateServiceLinkedRole`.
-Two scoped Allow statements grant them back: PassRole only for roles under
-the delegated path, and service-linked roles only for the services in
-`service_linked_role_services`. The Deny on PassRole stays as a second layer.
-Access Analyzer now reports 0 findings, and
-`test_pass_role_is_not_granted_by_the_broad_allow` keeps it that way.
+- `iam:PassRole`, granted back only for roles under the delegated path;
+- `iam:CreateServiceLinkedRole`, granted back only for the services in
+  `service_linked_role_services`;
+- attaching or putting a role or user policy, and `iam:CreatePolicyVersion`,
+  granted back only under the delegated path.
 
-By 2026-12-23 AWS had added a check of the same kind
-(`IAM_PERMISSIONS_MANAGEMENT_WITH_STAR_IN_RESOURCE`), which also flagged the
-released v0.6.0 boundary. The five actions it names (attaching or putting a
-role or user policy, and `iam:CreatePolicyVersion`) moved out of the broad
-Allow in the same way, scoped to the delegated path. The Deny statements
-already limited them to that path, so what a bounded principal can do is
-unchanged. `test_policy_grants_are_scoped_without_the_deny_statements` keeps
-it that way.
+The Deny statements stay as a second layer. Access Analyzer reports 0 findings
+on the boundary. `test_pass_role_is_not_granted_by_the_broad_allow` and
+`test_policy_grants_are_scoped_without_the_deny_statements` keep it that way.
 
 The trade-off is that a team adopting a service that needs a new
 service-linked role must add it to the list (or have the platform team create
 the role once).
 
-### What the first live deployment caught
+### Resource ARNs use `*` for the account
 
-Access Analyzer, the IAM policy simulator and the behavior tests all
-accepted a boundary whose resource ARNs used `${aws:PrincipalAccount}` for
-the account (`arn:aws:iam::${aws:PrincipalAccount}:role/workload/*`). The
-first real `CreatePolicy` call rejected it: `MalformedPolicyDocument: The
-policy failed legacy parsing`. Creating each statement on its own showed the
-rule: IAM does not accept a policy variable in the account field of a
-resource ARN, while the same variable in a condition value is fine.
+IAM does not accept a policy variable in the account field of a resource ARN:
+`CreatePolicy` rejects `arn:aws:iam::${aws:PrincipalAccount}:role/workload/*`
+with `MalformedPolicyDocument: The policy failed legacy parsing`, although
+Access Analyzer and the IAM policy simulator accept it. The same variable in a
+condition value is fine.
 
-The resource ARNs now use `*` for the account. That matches the same
+The resource ARNs therefore use `*` for the account. That matches the same
 resources, because IAM API calls only ever act on the caller's own account.
 The `iam:PermissionsBoundary` condition, which needs the exact ARN, keeps
-`${aws:PrincipalAccount}`. The evaluator now raises on a policy variable in a
-resource ARN's account field, so the tests fail the way IAM does.
-
-The lesson: static validators are not the API. Only a real deployment proves
-that a policy can be created.
+`${aws:PrincipalAccount}`. The evaluator raises on a policy variable in a
+resource ARN's account field, so the tests fail the way IAM does. Static
+validators are not the API: only a real deployment proves that a policy can be
+created.
 
 The alternative, a boundary that lists allowed services, is stricter but has
 to be updated every time a team adopts a new service. It also tends to grow
@@ -240,7 +225,6 @@ bugs was introduced into the policies and the suite was run against it:
 - **Declarative policies for EC2:** enforce the IMDS default and block public
   AMI sharing at the service level rather than per API call.
 - **Access Analyzer in CI:** run `scripts/validate_policies.py` from a
-  read-only OIDC role on every pull request. It already caught one issue by
-  hand (see above).
+  read-only OIDC role on every pull request.
 - **Live verification:** attach the bundles to a sandbox OU and record the
   results the way the remediation and evidence projects do.
