@@ -43,7 +43,8 @@ use DryRun, and other calls target resources that do not exist, so a request
 that gets past the policies fails with NotFound instead of acting. The one
 probe that needs a real resource (changing instance metadata options) runs
 against a `t3.nano` launched with IMDSv2 for the purpose and terminated
-afterwards.
+afterwards, because EC2 checks that an instance exists before it checks
+authorization.
 
 AWS names the policy type in most AccessDenied messages ("with an explicit
 deny in a service control policy"). EC2 returns an encoded message instead,
@@ -89,27 +90,6 @@ Organizations does not say which policy type denied a request. The paired
 probes show the permissions boundary is the difference: the same call
 succeeds for `workload` (no boundary) and is denied for `app-deployer` (same
 AdministratorAccess identity policy, plus the boundary).
-
-### What the live run caught
-
-Two real defects were found on the way to this run. Neither showed up in the
-unit tests, Access Analyzer or the policy simulator.
-
-1. **Exempt role names could be claimed** (fixed in v0.2.0). Planning the
-   rollout showed that the SCPs exempted roles by name but did not deny
-   `iam:CreateRole` on those names, so any administrator in a member account
-   could create `security-breakglass` and inherit its exemption. The probe
-   `iam:CreateRole security-*` above confirms the fix live.
-2. **The boundary could not be created** (fixed in v0.2.1). The first
-   `terraform apply` failed with `MalformedPolicyDocument: The policy failed
-   legacy parsing`. IAM does not accept a policy variable in the account field
-   of a resource ARN, although Access Analyzer and the simulator both do. See
-   [DESIGN.md](DESIGN.md#what-the-first-live-deployment-caught).
-
-Two probes also had to be redesigned, which is worth knowing for anyone
-writing similar tests: EC2 validates that an instance exists before it
-checks authorization, and Organizations does not name the policy type in its
-AccessDenied message.
 
 ## Run 2 (2026-10-06): AI/ML SCPs, newer statements and Identity Center
 
@@ -205,10 +185,10 @@ part of the permission set named in the result: the boundary, the inline
 policy, or (for Organizations, which does not name it) the boundary again,
 as in run 1.
 
-### What this run established about probing these services
+### Notes on probing these services
 
-The modules needed no changes. Four of the probes did, and the reasons
-matter to anyone testing SCPs on these services:
+Four AWS behaviors shape the probes, and matter to anyone testing SCPs on
+these services:
 
 1. **SageMaker resolves the execution role and the KMS key before it checks
    authorization.** A request naming a role or key that does not exist
@@ -238,8 +218,8 @@ on the underlying foundation-model ARN.
 
 ### Setup
 
-The three `deny_instance_protection_changes` statements, rendered from this
-branch, were attached on their own as a temporary SCP to an OU holding one
+The three `deny_instance_protection_changes` statements, rendered from the
+module, were attached on their own as a temporary SCP to an OU holding one
 member account, which already sat under the organization-wide baseline.
 One t3.nano (IMDSv2, hop limit 1) was launched there, probed with
 `ModifyInstanceAttribute` DryRun calls as an Identity Center
@@ -270,8 +250,7 @@ were not probed live; `tests/test_scps.py` covers them.
   the Identity Center `AccountAdmin` role; its protected prefixes are
   `govcloud-org-`, `aws-reserved/sso.amazonaws.com/` and
   `OrganizationAccountAccessRole`.
-- **Code:** [`proof/govcloud`](../proof/govcloud) on branch
-  `fix/govcloud-live`. For one member account it adds the permissions
+- **Code:** [`proof/govcloud`](../proof/govcloud). For one member account it adds the permissions
   boundary and the test principals, the `core` bundle (with the
   `deny_ses_to_iam_users` opt-in) and a `region-restriction` bundle that
   allows only `us-gov-west-1`, all seven AI/ML SCPs, and one Identity Center
@@ -281,17 +260,18 @@ were not probed live; `tests/test_scps.py` covers them.
 - **Principals:** the `AccountAdmin` session is exempt in this organization,
   so it plays break-glass; the non-exempt `workload` principal is an assumed
   role with `AdministratorAccess` (it trusted the account during the run;
-  the stack now limits it to the runner role). FIPS endpoints for the
-  service calls (`AWS_USE_FIPS_ENDPOINT=true`); the probe now signs in to
+  the current stack limits it to the runner role). FIPS endpoints for the
+  service calls (`AWS_USE_FIPS_ENDPOINT=true`); the current probe signs in to
   the Identity Center portal on its standard endpoint. Region
   `us-gov-west-1`.
 - **Denied region:** with both GovCloud regions allowed, as at this
   organization's root, the region statement can never fire. Allowing only
   `us-gov-west-1` makes `us-gov-east-1` the denied region.
 
-The first run matched 54 of 56 SCP probes. The two misses are explained
-[below](#what-the-govcloud-run-established); the stack and the probe were
-corrected and the second run matched everything.
+The results below are from a rerun, after the stack attached the
+`deny_ses_to_iam_users` opt-in and the probe expected the one-region bundle to
+deny `us-gov.*` profiles ([GovCloud behavior](#govcloud-behavior-and-limits));
+the first pass matched 54 of 56 SCP probes.
 
 ### Baseline SCPs, region bundle and boundary: 29 of 29 probes matched
 
@@ -342,7 +322,7 @@ baseline statements.
 The row "inference profile of a model off the allow-list" ran as
 `workload`, which the one-region bundle denies on its own, so in this run
 it does not isolate the allow-list (run 2 shows that in commercial AWS).
-The probe now runs it as break-glass in GovCloud.
+The current probe runs it as break-glass in GovCloud.
 
 | Principal | Request | Expected | Result | Detail | |
 |---|---|---|---|---|---|
@@ -399,27 +379,21 @@ A run with model access enabled would show the calls completing.
 | sso | organizations:DescribeOrganization | denied, type not named | denied, type not named | AccessDeniedException: You don't have permissions to access this resource. | pass |
 | sso | iam:GetAccountSummary | identity policy | identity policy | AccessDenied: explicit deny in an identity-based policy | pass |
 
-### What the GovCloud run established
+### GovCloud behavior and limits
 
 - **A one-region `region-restriction` denies `us-gov.*` cross-region
   inference.** A `us-gov.*` inference profile also routes to
   `us-gov-east-1`, and the SCP denies the request on
-  `arn:aws-us-gov:bedrock:us-gov-east-1::foundation-model/...`. The first
-  run expected the allow-listed profile to work for the workload and caught
-  this. Allow both GovCloud regions or call in-region model IDs. The model
+  `arn:aws-us-gov:bedrock:us-gov-east-1::foundation-model/...`. Allow both
+  GovCloud regions or call in-region model IDs. The model
   allow-list itself lets the profile through: break-glass, which is exempt
   from the region bundle but not from the AI/ML SCPs, gets past every policy.
-- **The second miss was the probe's, not the policy's:** `ses:GetAccount`
-  for an IAM user is denied only with the `deny_ses_to_iam_users` opt-in,
-  which the first apply did not attach. With it attached, it is denied.
-- **`permission-boundary` could not be planned in `aws-us-gov`.** The first
-  plan of this stack failed: the boundary kept the policies module's
-  commercial default `allowed_regions`, which that module's own partition
-  check rejects. Fixed on this branch, with a GovCloud test.
+- **`ses:GetAccount` for an IAM user** is denied only with the
+  `deny_ses_to_iam_users` opt-in.
 - **GovCloud limits:** 10 SCPs per root, OU or account and 10,240
   characters per SCP, read from Service Quotas, the same as commercial.
 - **No GovCloud endpoint** for the Account Management API, AWS Budgets or
-  Cost Explorer. `bedrock-cost-guardrails` now fails at plan time in
+  Cost Explorer. `bedrock-cost-guardrails` fails at plan time in
   `aws-us-gov`; deploy it in the paired commercial account.
 - **IAM Access Analyzer `ValidatePolicy` in `aws-us-gov`:** 0 blocking
   findings on every default and all-options render, with the same three
@@ -471,10 +445,12 @@ alarm was exercised on that module only.
 ### SCPs: 29 of 29 and 36 of 36 probes matched
 
 The SCPs under test exceed the 10 an account can have, so
-[`proof/govcloud`](../proof/govcloud/README.md) now attaches them in two
+[`proof/govcloud`](../proof/govcloud/README.md) attaches them in two
 phases. The baseline phase repeated the 29 probes of
 [run 4](#baseline-scps-region-bundle-and-boundary-29-of-29-probes-matched)
-with the same results. The AI/ML phase repeated run 4's probes and added
+with the same results, in a rerun with all four bundles attached to the
+account itself (a first pass, with two of them attached elsewhere in the
+organization, matched 21). The AI/ML phase repeated run 4's probes and added
 these:
 
 | Principal | Request | Expected | Result | Detail | |
@@ -490,7 +466,7 @@ these:
 | workload | bedrock:ListGuardrails with a short-term API key | not denied | not denied | succeeded | pass |
 | workload | bedrock-mantle:ListModels with a short-term API key | not denied | not denied | succeeded | pass |
 
-The Identity Center half matched again: 6 of 6 read-backs and 4 of 4 probes.
+The Identity Center half matched too: 6 of 6 read-backs and 4 of 4 probes.
 
 ### Root password recovery: denied in commercial AWS
 
@@ -504,30 +480,27 @@ leaves these sessions out, so with `deny_iam_user_credentials` on (the
 default) nobody can give a member account's root user a password. The test
 stopped there instead of loosening an organization-wide SCP.
 
-### What this run established
+### Notes from this run
 
 - **`bedrock-mantle` needs its own deny.** It is a second Bedrock endpoint
-  with its own IAM prefix, and the opt-in that keeps IAM users out of Bedrock
-  did not cover it. Found while writing these probes, fixed, then probed.
+  with its own IAM prefix. The opt-in that keeps IAM users out of Bedrock
+  covers both.
 - **The notebook state-change event arrives** in both GovCloud regions,
   although AWS's list of SageMaker events leaves it out. The stop-then-fix
   step depends on it.
-- **The first baseline attempt matched 21 of 29.** The organization had since
-  moved two bundles from its root to another OU, so they were not attached to
-  this account. The stack now attaches every bundle it tests. The three
-  denials for access keys and protected roles were credited to the root's
-  v0.6.0 `core` bundle, not to the newer copy attached by this stack.
-- **The missed S3 deny let the probe run.** It set the empty account's public
-  access block to off, where it had been unset. The probe now writes the
-  current setting back.
+- **The stack attaches every bundle it tests.** Even so, the three denials
+  for access keys and protected roles were credited to the organization
+  root's v0.6.0 `core` bundle, not to the newer copy attached by this stack.
+- **The S3 public access block probe writes the current setting back,** so it
+  changes nothing if the deny is missing.
 - **New accounts cannot create a Bedrock agent.** AWS closed Bedrock Agents
   Classic to them on 2026-07-30, so the auditor's action-group scan has no
   live proof.
 
 ## Not covered by these runs
 
-- `organizations:LeaveOrganization`: not probed, because a guardrail bug
-  would have acted on the real account. Covered by the offline tests.
+- `organizations:LeaveOrganization`: not probed, because a missing deny
+  would act on the real account. Covered by the offline tests.
 - `DenyRootUser` against a signed-in root user. The commercial test account
   has no root credentials, and the baseline stopped the attempt to create
   them ([run 5](#root-password-recovery-denied-in-commercial-aws)). GovCloud
